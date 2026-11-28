@@ -87,6 +87,7 @@ function portalSend(int $accountId, string $message, ?array $upload = null): voi
         $msg->time = time();
         $msg->del_st = erLhcoreClassModelmsg::STATUS_SENT;
         erLhcoreClassChat::getSession()->save($msg);
+        $previousUserMessageTime = (int)$chat->last_user_msg_time;
         $chat->last_user_msg_time = $chat->lsync = $msg->time;
         $chat->last_msg_id = max((int)$chat->last_msg_id,(int)$msg->id);
         $chat->has_unread_messages = 1;
@@ -97,6 +98,27 @@ function portalSend(int $accountId, string $message, ?array $upload = null): voi
         $db->rollBack();
         if ($storedPath !== null && is_file($storedPath)) unlink($storedPath);
         throw $e;
+    }
+    // The message is already committed. Notification errors must not report a failed send.
+    $dispatcher = erLhcoreClassChatEventDispatcher::getInstance();
+    try {
+        if ($previousUserMessageTime < time() - 5) {
+            $dispatcher->dispatch('chat.unread_chat', ['chat' => &$chat]);
+        }
+    } catch (Throwable $e) {
+        error_log('vipv unread event: ' . get_class($e));
+    }
+    try {
+        $args = ['chat' => &$chat, 'msg' => &$msg];
+        if (isset($file)) $args['files'] = [$file];
+        $dispatcher->dispatch('chat.addmsguser', $args);
+    } catch (Throwable $e) {
+        error_log('vipv message event: ' . get_class($e));
+    }
+    try {
+        $dispatcher->executeFinishRequest();
+    } catch (Throwable $e) {
+        error_log('vipv finish event: ' . get_class($e));
     }
 }
 function portalHistory(int $accountId): array {
