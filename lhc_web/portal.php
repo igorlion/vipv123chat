@@ -29,8 +29,9 @@ function portalChatDb() {
     ) ENGINE=InnoDB");
     return $db;
 }
-function portalSend(int $accountId, string $message): void {
+function portalSend(int $accountId, string $message, ?array $upload = null): void {
     $db = portalChatDb();
+    $storedPath = null;
     $db->beginTransaction();
     try {
         $q = $db->prepare('SELECT login FROM vipv_portal_accounts WHERE id=? FOR UPDATE');
@@ -57,6 +58,30 @@ function portalSend(int $accountId, string $message): void {
         }
         $msg = new erLhcoreClassModelmsg();
         $msg->msg = str_replace(['[',']'],['［','］'],$message);
+        if ($upload !== null) {
+            // Store only decoded/re-encoded raster images. No original filename or executable content.
+            $dir = 'var/storage/vipv/' . (int)$chat->id . '/';
+            if (!is_dir($dir) && !mkdir($dir, 0750, true) && !is_dir($dir)) throw new RuntimeException('Storage unavailable');
+            $name = bin2hex(random_bytes(24)) . '.bin';
+            $storedPath = $dir . $name;
+            if (!imagepng($upload['image'], $storedPath, 5)) throw new RuntimeException('Write failed');
+            clearstatcache(true,$storedPath);
+            if (filesize($storedPath) > 8*1024*1024) throw new RuntimeException('Image too large');
+            $file = new erLhcoreClassModelChatFile();
+            $file->name = $name;
+            $file->upload_name = 'screenshot.png';
+            $file->type = 'image/png';
+            $file->extension = 'png';
+            $file->file_path = $dir;
+            $file->size = filesize($storedPath);
+            $file->width = imagesx($upload['image']);
+            $file->height = imagesy($upload['image']);
+            $file->date = time();
+            $file->chat_id = $chat->id;
+            $file->user_id = 0;
+            $file->saveThis();
+            $msg->msg .= ($msg->msg !== '' ? "\n" : '') . '[file=' . $file->id . '_' . $file->security_hash . ']';
+        }
         $msg->chat_id = $chat->id;
         $msg->user_id = 0;
         $msg->time = time();
@@ -70,14 +95,28 @@ function portalSend(int $accountId, string $message): void {
         $db->commit();
     } catch (Throwable $e) {
         $db->rollBack();
+        if ($storedPath !== null && is_file($storedPath)) unlink($storedPath);
         throw $e;
     }
 }
 function portalHistory(int $accountId): array {
     $db = portalChatDb();
-    $q = $db->prepare('SELECT m.id,m.msg,m.user_id,m.time FROM lh_msg m INNER JOIN vipv_portal_chats p ON p.chat_id=m.chat_id WHERE p.account_id=? AND m.user_id>=0 ORDER BY m.id DESC LIMIT 200');
+    $q = $db->prepare('SELECT m.id,m.msg,m.user_id,m.time,m.chat_id FROM lh_msg m INNER JOIN vipv_portal_chats p ON p.chat_id=m.chat_id WHERE p.account_id=? AND m.user_id>=0 ORDER BY m.id DESC LIMIT 200');
     $q->execute([$accountId]);
-    return array_reverse($q->fetchAll(PDO::FETCH_ASSOC));
+    $rows = array_reverse($q->fetchAll(PDO::FETCH_ASSOC));
+    foreach ($rows as &$row) {
+        $row['image'] = null;
+        if ((int)$row['user_id'] === 0 && preg_match('/\\[file=(\\d+)_([a-f0-9]{32})\\]/D', $row['msg'], $m)) {
+            $file = erLhcoreClassModelChatFile::fetch((int)$m[1]);
+            if (is_object($file) && (int)$file->chat_id === (int)$row['chat_id'] && hash_equals($file->security_hash,$m[2]) && str_starts_with($file->file_path,'var/storage/vipv/') && $file->type === 'image/png') {
+                $row['image'] = (int)$file->id;
+                $row['msg'] = str_replace($m[0],'',$row['msg']);
+            }
+        }
+        unset($row['chat_id']);
+    }
+    unset($row);
+    return $rows;
 }
 
 if (PHP_SAPI === 'cli') {
@@ -121,7 +160,27 @@ if (!isset($_GET['history'])) $_SESSION['last_seen'] = time();
 $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 $error = '';
 $nonce = base64_encode(random_bytes(18));
-header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-$nonce'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-$nonce'; connect-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+if (isset($_GET['image']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    if (!isset($_SESSION['account_id']) || !is_string($_GET['image']) || !ctype_digit($_GET['image'])) { http_response_code(404); exit; }
+    $accountId = (int)$_SESSION['account_id'];
+    session_write_close();
+    try {
+        $db = portalChatDb();
+        $q = $db->prepare('SELECT f.id FROM lh_chat_file f JOIN vipv_portal_chats p ON p.chat_id=f.chat_id WHERE p.account_id=? AND f.id=? AND f.user_id=0 AND f.tmp=0');
+        $q->execute([$accountId,(int)$_GET['image']]);
+        if (!$q->fetchColumn()) { http_response_code(404); exit; }
+        $file = erLhcoreClassModelChatFile::fetch((int)$_GET['image']);
+        if (!is_object($file) || $file->type !== 'image/png' || !preg_match('~^var/storage/vipv/[0-9]+/$~D',$file->file_path) || !preg_match('/^[a-f0-9]{48}\\.bin$/D',$file->name)) { http_response_code(404); exit; }
+        $path = __DIR__ . '/' . $file->file_path . $file->name;
+        if (!is_file($path)) { http_response_code(404); exit; }
+        header('Content-Type: image/png');
+        header('Content-Disposition: inline; filename="screenshot.png"');
+        header('Content-Length: '.filesize($path));
+        readfile($path);
+    } catch (Throwable $e) { http_response_code(404); }
+    exit;
+}
 if (isset($_GET['history']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
     header('Content-Type: application/json; charset=UTF-8');
     if (!isset($_SESSION['account_id'])) { http_response_code(401); echo '{}'; exit; }
@@ -144,12 +203,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!isset($_SESSION['account_id'])) { http_response_code(403); exit; }
         $message = is_string($_POST['message'] ?? null) ? trim($_POST['message']) : '';
         try {
-            if ($message === '' || mb_strlen($message) > 500) throw new DomainException('Invalid message');
-            portalSend((int)$_SESSION['account_id'], $message);
+            $upload = null;
+            $raw = $_FILES['screenshot'] ?? null;
+            if ($raw && $raw['error'] !== UPLOAD_ERR_NO_FILE) {
+                if ($raw['error'] !== UPLOAD_ERR_OK || $raw['size'] > 4*1024*1024 || !is_uploaded_file($raw['tmp_name'])) throw new DomainException('Invalid upload');
+                $info = @getimagesize($raw['tmp_name']);
+                if (!$info || !in_array($info[2],[IMAGETYPE_PNG,IMAGETYPE_JPEG],true) || $info[0]*$info[1] > 8000000) throw new DomainException('Invalid image');
+                $image = $info[2] === IMAGETYPE_PNG ? @imagecreatefrompng($raw['tmp_name']) : @imagecreatefromjpeg($raw['tmp_name']);
+                if (!$image) throw new DomainException('Invalid image');
+                $upload = ['image'=>$image];
+            }
+            if (($message === '' && $upload === null) || mb_strlen($message) > 500) throw new DomainException('Invalid message');
+            portalSend((int)$_SESSION['account_id'], $message, $upload);
             header('Location: /portal.php', true, 303); exit;
         } catch (Throwable $e) {
             error_log('vipv portal send: ' . get_class($e));
-            $error = 'Не удалось отправить сообщение. Проверь длину текста и повтори попытку.';
+            $error = 'Не удалось отправить сообщение. Проверь текст или изображение (PNG/JPEG до 4 МБ и 8 Мп).';
         }
     } else {
     $login = is_string($_POST['login'] ?? null) ? trim($_POST['login']) : '';
@@ -204,7 +273,7 @@ if (isset($_SESSION['account_id'])) {
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);min-height:100dvh}button,input,textarea,select{font:inherit}button{cursor:pointer;border:0;border-radius:10px;padding:12px 16px;background:var(--accent);color:#fff}button:disabled{opacity:.5}input,textarea,select{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:10px;padding:12px}small,.muted{color:var(--muted)}.error{color:#e05b60;padding:8px 16px;margin:0}.login{max-width:420px;margin:10vh auto 0;padding:28px;background:var(--panel);border:1px solid var(--line);border-radius:18px;width:calc(100% - 32px)}.login label{display:block;margin:16px 0}.login input,.login button{display:block;width:100%;margin-top:6px}.login h1{margin:0;font-size:24px}
 .app{height:100vh;height:100dvh;max-width:980px;margin:auto;display:flex;flex-direction:column;border-inline:1px solid var(--line);overflow:hidden}
 .top{display:flex;align-items:center;gap:12px;padding:12px 18px;background:var(--panel);border-bottom:1px solid var(--line)}.avatar{width:42px;height:42px;flex:none;background:var(--accent);color:white;border-radius:50%;display:grid;place-items:center;font-weight:700}.heading{flex:1;min-width:0}.heading strong,.heading small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.top select{padding:7px;max-width:110px;font-size:13px}.secondary{background:transparent;color:var(--muted);padding:8px;font-size:13px}
-.history{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:24px clamp(12px,4vw,42px)}.history:before{content:'';flex:1 0 0;min-height:0}.bubble{flex:none;align-self:flex-start;max-width:min(82%,650px);padding:10px 14px;border-radius:16px 16px 16px 4px;background:var(--bubble);overflow-wrap:anywhere;white-space:pre-wrap}.mine{align-self:flex-end;background:var(--accent);color:white;border-radius:16px 16px 4px 16px}.bubble small{display:block;font-size:11px;text-align:right;margin-top:6px}.mine small{color:#dbeafe}.empty{margin:auto;color:var(--muted);text-align:center}
+.history{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:24px clamp(12px,4vw,42px)}.history:before{content:'';flex:1 0 0;min-height:0}.bubble{flex:none;align-self:flex-start;max-width:min(82%,650px);padding:10px 14px;border-radius:16px 16px 16px 4px;background:var(--bubble);overflow-wrap:anywhere;white-space:pre-wrap}.mine{align-self:flex-end;background:var(--accent);color:white;border-radius:16px 16px 4px 16px}.bubble img{display:block;max-width:100%;max-height:320px;object-fit:contain;border-radius:8px;margin-top:6px}.attach{display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:8px}.attach input{max-width:100%;font-size:12px;padding:5px}.bubble small{display:block;font-size:11px;text-align:right;margin-top:6px}.mine small{color:#dbeafe}.empty{margin:auto;color:var(--muted);text-align:center}
 .bottom{background:var(--panel);border-top:1px solid var(--line);padding:10px 16px max(10px,env(safe-area-inset-bottom))}.composer{display:flex;align-items:flex-end;gap:8px}.composer textarea{flex:1;min-width:0;resize:vertical;max-height:130px;min-height:46px}.hint{display:block;font-size:12px;margin:7px 0 0}.status{font-size:12px;color:var(--muted)}
 @media(max-width:520px){.top{padding:10px;gap:8px}.avatar{width:34px;height:34px}.top select{max-width:85px}.history{padding:14px 10px}.bottom{padding-inline:10px}.composer button{padding-inline:10px}.hint{display:none}}
 </style></head><body>
@@ -215,8 +284,8 @@ if (isset($_SESSION['account_id'])) {
 <?php if ($error !== ''): ?><p class="error" role="alert"><?=esc($error)?></p><?php endif; ?>
 <div class="history" id="history" role="log" aria-label="Переписка">
 <?php if (!$history): ?><p class="empty">Напишите нам. Ответ появится здесь.</p><?php endif; ?>
-<?php foreach ($history as $m): ?><div class="bubble <?=((int)$m['user_id']===0?'mine':'')?>" data-id="<?=(int)$m['id']?>"><span><?=esc((string)$m['msg'])?></span><small><time data-ts="<?=(int)$m['time']?>"><?=esc(gmdate('d.m H:i',(int)$m['time']))?> UTC</time></small></div><?php endforeach; ?>
-</div><footer class="bottom"><form method="post" class="composer" id="composer"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="send"><textarea name="message" id="message" rows="2" maxlength="500" required placeholder="Написать сообщение…" aria-label="Сообщение"><?=esc($error !== '' && isset($message) ? $message : '')?></textarea><button id="send">Отправить</button></form><small class="hint">Enter — отправить · Shift+Enter — новая строка · последние 200 сообщений</small></footer></main>
+<?php foreach ($history as $m): ?><div class="bubble <?=((int)$m['user_id']===0?'mine':'')?>" data-id="<?=(int)$m['id']?>"><span><?=esc((string)$m['msg'])?></span><?php if ($m['image']): ?><a href="/portal.php?image=<?=(int)$m['image']?>" target="_blank" rel="noopener"><img src="/portal.php?image=<?=(int)$m['image']?>" alt="Скриншот" loading="lazy"></a><?php endif; ?><small><time data-ts="<?=(int)$m['time']?>"><?=esc(gmdate('d.m H:i',(int)$m['time']))?> UTC</time></small></div><?php endforeach; ?>
+</div><footer class="bottom"><form method="post" enctype="multipart/form-data" id="composer"><label class="attach">Скриншот <input type="file" name="screenshot" id="screenshot" accept="image/png,image/jpeg"></label><div class="composer"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="send"><textarea name="message" id="message" rows="2" maxlength="500" placeholder="Написать сообщение…" aria-label="Сообщение"><?=esc($error !== '' && isset($message) ? $message : '')?></textarea><button id="send">Отправить</button></div></form><small class="hint">Enter — отправить · Shift+Enter — новая строка · последние 200 сообщений</small></footer></main>
 <script nonce="<?=esc($nonce)?>">
 (()=>{'use strict';
 const history=document.getElementById('history'), status=document.getElementById('status'), theme=document.getElementById('theme'), input=document.getElementById('message'), form=document.getElementById('composer');
@@ -225,8 +294,12 @@ let pref='auto';try{pref=localStorage.getItem('vipv-theme')||'auto'}catch(e){}se
 const fmt=new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 function time(ts){return fmt.format(new Date(Number(ts)*1000))}
 history.querySelectorAll('time[data-ts]').forEach(el=>el.textContent=time(el.dataset.ts));history.scrollTop=history.scrollHeight;
-input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!e.ctrlKey&&!e.altKey&&!e.metaKey){e.preventDefault();if(input.value.trim())form.requestSubmit()}});
-let sending=false;form.addEventListener('submit',e=>{if(sending){e.preventDefault();return}if(!input.value.trim()){e.preventDefault();return}sending=true;document.getElementById('send').disabled=true});
+input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!e.ctrlKey&&!e.altKey&&!e.metaKey){e.preventDefault();if(input.value.trim()||document.getElementById('screenshot').files.length)form.requestSubmit()}});
+let sending=false;form.addEventListener('submit',e=>{if(sending){e.preventDefault();return}if(!input.value.trim()&&!document.getElementById('screenshot').files.length){e.preventDefault();return}sending=true;document.getElementById('send').disabled=true});
+const attachment=document.getElementById('screenshot');
+function useImage(files){const file=Array.from(files).find(f=>['image/png','image/jpeg'].includes(f.type));if(!file)return false;try{const dt=new DataTransfer();dt.items.add(file);attachment.files=dt.files;return true}catch(e){return false}}
+input.addEventListener('paste',e=>{if(useImage(e.clipboardData.files))e.preventDefault()});
+history.addEventListener('dragover',e=>{if(Array.from(e.dataTransfer.types).includes('Files'))e.preventDefault()});history.addEventListener('drop',e=>{e.preventDefault();useImage(e.dataTransfer.files)});
 let busy=false,previous=null,latest=0,initialized=false,audio=null,soundEnabled=false;
 const sound=document.getElementById('sound');
 function soundLabel(){sound.textContent=soundEnabled?'Звук: вкл.':'Звук: выкл.';sound.setAttribute('aria-pressed',String(soundEnabled))}
@@ -235,7 +308,7 @@ sound.addEventListener('click',async()=>{if(soundEnabled){soundEnabled=false;sou
 for(const el of history.querySelectorAll('[data-id]'))latest=Math.max(latest,Number(el.dataset.id));
 function render(rows){if(initialized&&rows.some(m=>Number(m.id)>latest&&Number(m.user_id)>0))tone();for(const m of rows)latest=Math.max(latest,Number(m.id));initialized=true;const signature=JSON.stringify(rows);if(signature===previous)return;previous=signature;const near=history.scrollHeight-history.scrollTop-history.clientHeight<100;const oldTop=history.scrollTop;const frag=document.createDocumentFragment();
 if(!rows.length){const p=document.createElement('p');p.className='empty';p.textContent='Напишите нам. Ответ появится здесь.';frag.append(p)}
-for(const m of rows){const d=document.createElement('div');d.className='bubble'+(Number(m.user_id)===0?' mine':'');d.dataset.id=m.id;const span=document.createElement('span');span.textContent=m.msg;const small=document.createElement('small');small.textContent=time(m.time);d.append(span,small);frag.append(d)}
+for(const m of rows){const d=document.createElement('div');d.className='bubble'+(Number(m.user_id)===0?' mine':'');d.dataset.id=m.id;const span=document.createElement('span');span.textContent=m.msg;const small=document.createElement('small');small.textContent=time(m.time);d.append(span);if(m.image){const a=document.createElement('a'),img=document.createElement('img');a.href='/portal.php?image='+encodeURIComponent(m.image);a.target='_blank';a.rel='noopener';img.src=a.href;img.alt='Скриншот';img.loading='lazy';a.append(img);d.append(a)}d.append(small);frag.append(d)}
 history.replaceChildren(frag);history.scrollTop=near?history.scrollHeight:oldTop}
 async function poll(){if(busy||document.hidden||sending)return;busy=true;const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),8000);try{const res=await fetch('/portal.php?history=1',{cache:'no-store',credentials:'same-origin',signal:controller.signal});if(res.status===401){status.textContent='Сессия завершена. Войдите снова.';location.reload();return}if(!res.ok)throw Error('request');const data=await res.json();if(!Array.isArray(data.messages))throw Error('response');render(data.messages);status.textContent='Переписка обновлена'}catch(e){status.textContent='Нет связи. Повторяем…'}finally{clearTimeout(timeout);busy=false}}
 poll();setInterval(poll,4000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
