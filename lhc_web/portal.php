@@ -2,15 +2,7 @@
 declare(strict_types=1);
 
 // Local development prototype. No public registration or chat access yet.
-function portalDb(): PDO {
-    $config = require __DIR__ . '/settings/settings.ini.php';
-    $db = $config['settings']['db'];
-    return new PDO(
-        'mysql:host=' . $db['host'] . ';port=' . ($db['port'] ?? 3306) . ';dbname=' . $db['database'] . ';charset=utf8mb4',
-        $db['user'], $db['password'],
-        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES => false]
-    );
-}
+require_once __DIR__.'/lib/vipv/accounts.php';
 function esc(string $value): string {
     return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
@@ -34,10 +26,10 @@ function portalSend(int $accountId, string $message, ?array $upload = null): voi
     $storedPath = null;
     $db->beginTransaction();
     try {
-        $q = $db->prepare('SELECT login FROM vipv_portal_accounts WHERE id=? FOR UPDATE');
+        $q = $db->prepare('SELECT login,disabled,auth_version FROM vipv_portal_accounts WHERE id=? FOR UPDATE');
         $q->execute([$accountId]);
         $account = $q->fetch(PDO::FETCH_ASSOC);
-        if (!$account) throw new RuntimeException('Account unavailable');
+        if (!$account || (int)$account['disabled'] !== 0 || (int)$account['auth_version'] !== (int)($_SESSION['auth_version'] ?? 0)) throw new RuntimeException('Account unavailable');
         $q = $db->prepare('SELECT p.chat_id FROM vipv_portal_chats p JOIN lh_chat c ON c.id=p.chat_id WHERE p.account_id=? AND c.status IN (0,1) AND c.status_sub NOT IN (2,3,5,6,9) ORDER BY p.chat_id DESC LIMIT 1');
         $q->execute([$accountId]);
         $id = $q->fetchColumn();
@@ -168,17 +160,7 @@ if (PHP_SAPI === 'cli') {
         fwrite(STDERR, "Password must be 12-72 bytes.\n");
         exit(1);
     }
-    $db = portalDb();
-    $db->exec("CREATE TABLE IF NOT EXISTS vipv_portal_accounts (
-        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-        login VARCHAR(64) CHARACTER SET ascii COLLATE ascii_general_ci NOT NULL UNIQUE,
-        password_hash VARCHAR(255) NOT NULL,
-        failed_attempts INT UNSIGNED NOT NULL DEFAULT 0,
-        locked_until BIGINT UNSIGNED NOT NULL DEFAULT 0,
-        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB");
-    $stmt = $db->prepare('INSERT INTO vipv_portal_accounts (login,password_hash) VALUES (?,?)');
-    $stmt->execute([$argv[2], password_hash($password, PASSWORD_DEFAULT)]);
+    portalAccountCreate(portalDb(),$argv[2],$password);
     echo "Account created.\n";
     exit;
 }
@@ -194,6 +176,20 @@ session_start();
 if (isset($_SESSION['last_seen']) && time() - $_SESSION['last_seen'] > 43200) {
     $_SESSION = [];
     session_regenerate_id(true);
+}
+// Every request checks current account state, including history and attachments.
+if (isset($_SESSION['account_id'])) {
+    try {
+        $check = portalDb()->prepare('SELECT disabled,auth_version FROM vipv_portal_accounts WHERE id=?');
+        $check->execute([(int)$_SESSION['account_id']]);
+        $state = $check->fetch(PDO::FETCH_ASSOC);
+        if (!$state || (int)$state['disabled'] !== 0 || (int)$state['auth_version'] !== (int)($_SESSION['auth_version'] ?? 0)) {
+            $_SESSION = [];
+            session_regenerate_id(true);
+        }
+    } catch (Throwable $e) {
+        http_response_code(503); exit('Сервис временно недоступен.');
+    }
 }
 if (!isset($_GET['history'])) $_SESSION['last_seen'] = time();
 $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
@@ -297,15 +293,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt->execute([$login]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         $valid = password_verify($password, $row ? $row['password_hash'] : '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.');
-        if ($row && (int)$row['locked_until'] <= time() && $valid) {
+        if ($row && (int)$row['disabled'] === 0 && (int)$row['locked_until'] <= time() && $valid) {
             $stmt = $db->prepare('UPDATE vipv_portal_accounts SET failed_attempts=0,locked_until=0 WHERE id=?');
             $stmt->execute([$row['id']]);
             $db->commit();
             session_regenerate_id(true);
-            $_SESSION = ['account_id'=>(int)$row['id'],'login'=>$row['login'],'csrf'=>bin2hex(random_bytes(32)),'last_seen'=>time()];
+            $_SESSION = ['account_id'=>(int)$row['id'],'login'=>$row['login'],'auth_version'=>(int)$row['auth_version'],'csrf'=>bin2hex(random_bytes(32)),'last_seen'=>time()];
             header('Location: /portal.php', true, 303); exit;
         }
-        if ($row && (int)$row['locked_until'] <= time()) {
+        if ($row && (int)$row['disabled'] === 0 && (int)$row['locked_until'] <= time()) {
             $attempts = (int)$row['locked_until'] > 0 ? 1 : (int)$row['failed_attempts'] + 1;
             $stmt = $db->prepare('UPDATE vipv_portal_accounts SET failed_attempts=?,locked_until=? WHERE id=?');
             $stmt->execute([$attempts,$attempts >= 5 ? time()+300 : 0,$row['id']]);
