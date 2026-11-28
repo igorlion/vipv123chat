@@ -110,7 +110,7 @@ body.vipv-inbox-page #menu-rmtoggle{display:none!important}
 .vipv-image-link{display:block;margin-top:4px}.vipv-image{display:block;max-width:100%;width:auto;max-height:340px;object-fit:contain;border-radius:8px}.vipv-msg small{display:block;text-align:right;opacity:.7}
 @media(max-width:700px){.vipv-inbox{grid-template-columns:1fr}.vipv-clients{max-height:32vh;border-right:0;border-bottom:1px solid var(--bs-border-color)}.vipv-thread{min-height:40vh}}
 </style>
-<div class="d-flex justify-content-between align-items-center mb-3"><h1 class="h3 mb-0">Обращения клиентов</h1><button type="button" id="vipv-sound" class="btn btn-outline-secondary btn-sm" aria-pressed="false">Звук: выкл.</button><a id="vipv-refresh" class="btn btn-outline-secondary btn-sm" href="<?=$e($url.'?client='.$selected.'&q='.rawurlencode($search).'&page='.$page)?>">Обновить</a><small id="vipv-sync-status" class="text-muted" role="status">Автообновление</small></div>
+<div class="d-flex flex-wrap gap-2 align-items-center mb-3"><h1 class="h3 mb-0 me-auto">Обращения клиентов</h1><button type="button" id="vipv-sound" class="btn btn-outline-secondary btn-sm" aria-pressed="false">Звук: выкл.</button><button type="button" id="vipv-desktop-notify" class="btn btn-outline-secondary btn-sm" aria-pressed="false">Уведомления: выкл.</button><a id="vipv-refresh" class="btn btn-outline-secondary btn-sm" href="<?=$e($url.'?client='.$selected.'&q='.rawurlencode($search).'&page='.$page)?>">Обновить</a><small id="vipv-sync-status" class="text-muted" role="status">Автообновление</small></div>
 <?php if($error):?><div class="alert alert-danger"><?=$e($error)?></div><?php endif;?>
 <div class="vipv-inbox" id="vipv-inbox" data-client="<?=$selected?>" data-incoming="<?=$incomingId?>" data-token="<?=$e($currentUser->getCSFRToken())?>" data-read-url="<?=$e($url)?>">
 <aside class="vipv-clients"><form method="get" action="<?=$e($url)?>" class="p-2 d-flex gap-1"><input class="form-control form-control-sm" name="q" value="<?=$e($search)?>" placeholder="Найти клиента"><button class="btn btn-sm btn-outline-secondary">Найти</button></form>
@@ -119,7 +119,7 @@ body.vipv-inbox-page #menu-rmtoggle{display:none!important}
 <div class="p-2 d-flex gap-2"><?php if($page>1):?><a href="<?=$e($url.'?q='.rawurlencode($search).'&page='.($page-1))?>">Назад</a><?php endif;?><?php if($hasMore):?><a href="<?=$e($url.'?q='.rawurlencode($search).'&page='.($page+1))?>">Далее</a><?php endif;?></div>
 </div></aside>
 <section class="vipv-thread" id="vipv-thread">
-<?php if($selectedRow):?><header class="p-3 border-bottom d-flex justify-content-between align-items-center gap-2"><div><strong><?=$e($selectedRow['login'])?></strong><div class="small text-muted"><?=((int)$selectedRow['disabled']?'Доступ заблокирован':'Клиент поддержки')?></div></div><a class="btn btn-primary chat-link" href="#/chat-id-<?=(int)$selectedRow['target']?>">Открыть чат и ответить</a></header>
+<?php if($selectedRow):?><header class="p-3 border-bottom d-flex justify-content-between align-items-center gap-2"><div><strong><?=$e($selectedRow['login'])?></strong><div class="small text-muted"><?=((int)$selectedRow['disabled']?'Доступ заблокирован':'Клиент поддержки')?></div></div><a class="btn btn-primary chat-link" href="#/chat-id-<?=(int)$selectedRow['target']?>">Расширенный чат</a></header>
 <div class="vipv-history" id="vipv-history"><?php if(!$canSeeText):?><p>Для просмотра используйте штатное окно чата.</p><?php endif;?>
 <?php foreach($messages as $msg):?><div class="vipv-msg <?=((int)$msg['user_id']>0?'op':'')?>" data-message-id="<?=(int)$msg['id']?>" data-message-user="<?=(int)$msg['user_id']?>"><?=$renderMessage($msg)?><small><time data-vipv-ts="<?=(int)$msg['time']?>"><?=$e(date('d.m H:i',(int)$msg['time']))?></time></small></div><?php endforeach;?></div>
 <footer class="p-2 border-top" id="vipv-composer">
@@ -177,6 +177,33 @@ function saveSound(){try{localStorage.setItem('vipv-admin-sound',soundEnabled?'o
 async function unlockAudio(){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw Error('unsupported');if(!audio){audio=new AC();audio.addEventListener('statechange',labelSound)}if(audio.state!=='running')await audio.resume();labelSound()}
 function tone(){if(!soundEnabled||!audio||audio.state!=='running')return;try{for(const [offset,hz] of [[0,780],[.18,1040]]){const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+offset;o.type='sine';o.frequency.value=hz;g.gain.setValueAtTime(.10,t);g.gain.exponentialRampToValueAtTime(.001,t+.16);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.17)}}catch(e){}}
 labelSound();
+const notifyButton=document.getElementById('vipv-desktop-notify');
+let notifyEnabled=false;
+try{notifyEnabled=localStorage.getItem('vipv-admin-notify')==='on'}catch(e){}
+function notifyLabel(){
+ const supported='Notification' in window&&window.isSecureContext;
+ notifyButton.disabled=!supported;
+ notifyButton.textContent=!supported?'Уведомления: недоступны':Notification.permission==='denied'?'Уведомления: запрещены':notifyEnabled&&Notification.permission==='granted'?'Уведомления: вкл.':'Уведомления: выкл.';
+ notifyButton.setAttribute('aria-pressed',String(supported&&notifyEnabled&&Notification.permission==='granted'));
+}
+function saveNotify(){try{localStorage.setItem('vipv-admin-notify',notifyEnabled?'on':'off')}catch(e){}}
+notifyLabel();
+notifyButton.addEventListener('click',async()=>{
+ if(!('Notification' in window)||!window.isSecureContext)return;
+ if(Notification.permission==='denied'){alert('Разрешите уведомления для этого сайта в настройках браузера.');return}
+ if(notifyEnabled&&Notification.permission==='granted'){notifyEnabled=false;saveNotify();notifyLabel();return}
+ try{notifyEnabled=(await Notification.requestPermission())==='granted';saveNotify();notifyLabel()}catch(e){notifyLabel()}
+});
+let currentNotice=null;
+function desktopNotice(){
+ if(!notifyEnabled||!('Notification' in window)||Notification.permission!=='granted'||(!document.hidden&&document.hasFocus()))return;
+ try{
+  if(currentNotice)currentNotice.close();
+  currentNotice=new Notification('vipv123chat',{body:'Новое сообщение в поддержке',tag:'vipv-support-incoming',silent:true});
+  currentNotice.onclick=()=>{window.focus();currentNotice?.close()};
+ }catch(e){}
+}
+window.addEventListener('focus',()=>{if(currentNotice)currentNotice.close();notifyLabel()});
 sound.addEventListener('click',async()=>{if(soundEnabled&&audio&&audio.state==='running'){soundEnabled=false;saveSound();labelSound();return}soundEnabled=true;saveSound();try{await unlockAudio();tone()}catch(e){sound.textContent='Звук недоступен'}});
 document.addEventListener('pointerdown',e=>{if(root.isConnected&&e.target!==sound&&soundEnabled&&(!audio||audio.state!=='running'))unlockAudio().catch(()=>{})});
 document.addEventListener('keydown',()=>{if(root.isConnected&&soundEnabled&&(!audio||audio.state!=='running'))unlockAudio().catch(()=>{})});
@@ -192,7 +219,7 @@ async function refresh(destination=null){
   const incoming=doc.getElementById('vipv-inbox');if(!incoming)throw Error('response');
   localTimes(doc);
   const switching=String(incoming.dataset.client)!==String(root.dataset.client);
-  const nextId=Number(incoming.dataset.incoming)||0;if(nextId>latest){latest=nextId;tone()}
+  const nextId=Number(incoming.dataset.incoming)||0;if(nextId>latest){latest=nextId;tone();desktopNotice()}
   for(const id of ['vipv-client-list','vipv-thread']){
    const current=document.getElementById(id), next=doc.getElementById(id);
    if(!current||!next)throw Error('response');
