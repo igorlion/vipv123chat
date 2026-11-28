@@ -93,14 +93,14 @@ body.vipv-inbox-page #menu-rmtoggle{display:none!important}
 <?php if($error):?><div class="alert alert-danger"><?=$e($error)?></div><?php endif;?>
 <div class="vipv-inbox" id="vipv-inbox" data-client="<?=$selected?>" data-incoming="<?=$incomingId?>">
 <aside class="vipv-clients"><form method="get" action="<?=$e($url)?>" class="p-2 d-flex gap-1"><input class="form-control form-control-sm" name="q" value="<?=$e($search)?>" placeholder="Найти клиента"><button class="btn btn-sm btn-outline-secondary">Найти</button></form>
-<div id="vipv-client-list"><?php foreach($rows as $row):?><a class="vipv-client <?=((int)$row['id']===$selected?'active':'')?>" href="<?=$e($url.'?client='.$row['id'].'&q='.rawurlencode($search).'&page='.$page)?>"><div class="d-flex justify-content-between"><strong><?=$e($row['login'])?></strong><?php if($row['unread']):?><span class="badge bg-primary">Новые</span><?php endif;?></div><small class="text-muted"><?=$e($canSeeText&&$row['last']?$preview($row['last']['msg']):'Переписка')?></small><?php if($row['last']):?><small class="text-muted"><?=$e(date('d.m H:i',(int)$row['last']['time']))?></small><?php endif;?></a><?php endforeach;?>
+<div id="vipv-client-list"><?php foreach($rows as $row):?><a class="vipv-client <?=((int)$row['id']===$selected?'active':'')?>" href="<?=$e($url.'?client='.$row['id'].'&q='.rawurlencode($search).'&page='.$page)?>"><div class="d-flex justify-content-between"><strong><?=$e($row['login'])?></strong><?php if($row['unread']):?><span class="badge bg-primary">Новые</span><?php endif;?></div><small class="text-muted"><?=$e($canSeeText&&$row['last']?$preview($row['last']['msg']):'Переписка')?></small><?php if($row['last']):?><small class="text-muted"><time data-vipv-ts="<?=(int)$row['last']['time']?>"><?=$e(date('d.m H:i',(int)$row['last']['time']))?></time></small><?php endif;?></a><?php endforeach;?>
 <?php if(!$rows):?><p class="text-muted p-3">Обращений нет.</p><?php endif;?>
 <div class="p-2 d-flex gap-2"><?php if($page>1):?><a href="<?=$e($url.'?q='.rawurlencode($search).'&page='.($page-1))?>">Назад</a><?php endif;?><?php if($hasMore):?><a href="<?=$e($url.'?q='.rawurlencode($search).'&page='.($page+1))?>">Далее</a><?php endif;?></div>
 </div></aside>
 <section class="vipv-thread" id="vipv-thread">
 <?php if($selectedRow):?><header class="p-3 border-bottom d-flex justify-content-between align-items-center gap-2"><div><strong><?=$e($selectedRow['login'])?></strong><div class="small text-muted"><?=((int)$selectedRow['disabled']?'Доступ заблокирован':'Клиент поддержки')?></div></div><a class="btn btn-primary chat-link" href="#/chat-id-<?=(int)$selectedRow['target']?>">Открыть чат и ответить</a></header>
 <div class="vipv-history" id="vipv-history"><?php if(!$canSeeText):?><p>Для просмотра используйте штатное окно чата.</p><?php endif;?>
-<?php foreach($messages as $msg):?><div class="vipv-msg <?=((int)$msg['user_id']>0?'op':'')?>"><?=$renderMessage($msg)?><small><?=$e(date('d.m H:i',(int)$msg['time']))?></small></div><?php endforeach;?></div>
+<?php foreach($messages as $msg):?><div class="vipv-msg <?=((int)$msg['user_id']>0?'op':'')?>"><?=$renderMessage($msg)?><small><time data-vipv-ts="<?=(int)$msg['time']?>"><?=$e(date('d.m H:i',(int)$msg['time']))?></time></small></div><?php endforeach;?></div>
 <footer class="p-2 border-top" id="vipv-composer">
 <?php if($selectedRow['can_reply']):?>
 <form id="vipv-reply" data-chat="<?=(int)$selectedRow['target']?>" data-send="<?=$e(erLhcoreClassDesign::baseurl('chat/addmsgadmin').'/'.(int)$selectedRow['target'])?>" data-upload="<?=$e(erLhcoreClassDesign::baseurl('file/uploadfileadmin').'/'.(int)$selectedRow['target'])?>" data-token="<?=$e($currentUser->getCSFRToken())?>">
@@ -126,6 +126,9 @@ $Result['content']=$html . <<<'HTML'
 (function(){
 const root=document.getElementById('vipv-inbox'), status=document.getElementById('vipv-sync-status');
 if(!root||!status)return;
+const fmt=new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+function localTimes(scope){scope.querySelectorAll('time[data-vipv-ts]').forEach(el=>{el.textContent=fmt.format(new Date(Number(el.dataset.vipvTs)*1000))})}
+localTimes(root);
 const initial=document.getElementById('vipv-history');if(initial)initial.scrollTop=initial.scrollHeight;
 let busy=false,sending=false,uploaded=null;
 let latest=Number(root.dataset.incoming)||0,audio=null,soundEnabled=false;
@@ -139,16 +142,18 @@ labelSound();
 sound.addEventListener('click',async()=>{if(soundEnabled&&audio&&audio.state==='running'){soundEnabled=false;saveSound();labelSound();return}soundEnabled=true;saveSound();try{await unlockAudio();tone()}catch(e){sound.textContent='Звук недоступен'}});
 document.addEventListener('pointerdown',e=>{if(root.isConnected&&e.target!==sound&&soundEnabled&&(!audio||audio.state!=='running'))unlockAudio().catch(()=>{})});
 document.addEventListener('keydown',()=>{if(root.isConnected&&soundEnabled&&(!audio||audio.state!=='running'))unlockAudio().catch(()=>{})});
-async function refresh(){
+async function refresh(destination=null){
  if(busy||sending||!root.isConnected)return;
  busy=true;
  try{
-  const url=new URL(document.getElementById('vipv-refresh').href,location.href);
+  const url=new URL(destination||document.getElementById('vipv-refresh').href,location.href);
   url.searchParams.set('fragment','1');
   const res=await fetch(url,{cache:'no-store',credentials:'same-origin'});
   if(!res.ok)throw Error('request');
   const doc=new DOMParser().parseFromString(await res.text(),'text/html');
   const incoming=doc.getElementById('vipv-inbox');if(!incoming)throw Error('response');
+  localTimes(doc);
+  const switching=String(incoming.dataset.client)!==String(root.dataset.client);
   const nextId=Number(incoming.dataset.incoming)||0;if(nextId>latest){latest=nextId;tone()}
   for(const id of ['vipv-client-list','vipv-thread']){
    const current=document.getElementById(id), next=doc.getElementById(id);
@@ -157,11 +162,15 @@ async function refresh(){
    const old=current.querySelector('#vipv-history'), top=old?old.scrollTop:0, near=!old||old.scrollHeight-old.scrollTop-old.clientHeight<100;
    if(id==='vipv-thread'){
     const composer=current.querySelector('#vipv-composer'), replacement=next.querySelector('#vipv-composer');
-    if(composer&&replacement){const before=composer.querySelector('form'),after=replacement.querySelector('form');if(before&&after&&before.dataset.chat===after.dataset.chat){replacement.replaceWith(composer);}else if(before&&(before.querySelector('textarea').value||before.querySelector('input[type=file]')?.files.length||uploaded)){status.textContent='Диалог изменился — сохраните черновик и обновите страницу';continue;}}
+    if(composer&&replacement){const before=composer.querySelector('form'),after=replacement.querySelector('form');if(!switching&&before&&after&&before.dataset.chat===after.dataset.chat){replacement.replaceWith(composer);}else if(before&&(before.querySelector('textarea').value||before.querySelector('input[type=file]')?.files.length||uploaded)){status.textContent='Диалог изменился — сохраните черновик и обновите страницу';continue;}}
     current.replaceChildren(...next.childNodes);
    }else current.innerHTML=next.innerHTML;
-   const fresh=current.querySelector('#vipv-history');if(fresh)fresh.scrollTop=near?fresh.scrollHeight:top;
+   const fresh=current.querySelector('#vipv-history');if(fresh)fresh.scrollTop=(switching||near)?fresh.scrollHeight:top;
   }
+  root.dataset.client=incoming.dataset.client;
+  const refreshLink=doc.getElementById('vipv-refresh');
+  if(refreshLink)document.getElementById('vipv-refresh').href=refreshLink.href;
+  if(destination){const address=new URL(destination,location.href);address.searchParams.delete('fragment');window.history.replaceState(null,'',address.href)}
   status.textContent='Обновлено';
  }catch(e){status.textContent='Нет связи — повторяем';}finally{busy=false}
 }
@@ -191,6 +200,14 @@ root.addEventListener('submit',async e=>{
   input.value='';if(attachment)attachment.value='';uploaded=null;notice.textContent='Отправлено';
  }catch(err){notice.textContent=err.message||'Ошибка отправки. Проверьте переписку перед повтором.'}
  finally{sending=false;button.disabled=false;input.disabled=false;if(attachment)attachment.disabled=false;refresh()}
+});
+root.addEventListener('click',e=>{
+ const link=e.target.closest('a.vipv-client');if(!link||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0)return;
+ e.preventDefault();if(busy||sending)return;
+ const draft=root.querySelector('#vipv-reply-text'),file=root.querySelector('#vipv-attachment');
+ if((draft?.value.trim()||file?.files.length||uploaded)&&!window.confirm('Есть неотправленный ответ. Переключиться и очистить черновик?'))return;
+ if(draft)draft.value='';if(file)file.value='';uploaded=null;
+ refresh(link.href);
 });
 const button=document.getElementById('vipv-refresh');button.addEventListener('click',e=>{e.preventDefault();refresh()});
 const timer=setInterval(()=>{if(!root.isConnected){clearInterval(timer);return}refresh()},5000);
