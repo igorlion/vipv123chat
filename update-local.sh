@@ -11,6 +11,9 @@ compose=(docker compose --env-file .env.local -f compose.local.yaml)
   php -l modules/lhchat/module.php
   php -l modules/lhchat/portalinbox.php
   php -l design/defaulttheme/tpl/pagelayouts/parts/sidemenu/sidemenu.tpl.php
+  php -l design/defaulttheme/tpl/pagelayouts/main.php
+  php -l design/defaulttheme/tpl/pagelayouts/parts/page_head_css.tpl.php
+  php -l design/defaulttheme/tpl/pagelayouts/parts/top_menu.tpl.php
   find cache/compiledtemplates -maxdepth 1 -type f -name "*.php" -delete
 '
 echo "Update complete. Refresh the browser."
