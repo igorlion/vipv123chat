@@ -195,7 +195,7 @@ if (!isset($_GET['history'])) $_SESSION['last_seen'] = time();
 $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 $error = '';
 $nonce = base64_encode(random_bytes(18));
-header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-$nonce'; connect-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-$nonce'; worker-src 'self'; manifest-src 'self'; connect-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
 if (isset($_GET['image']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
     if (!isset($_SESSION['account_id']) || !is_string($_GET['image']) || !ctype_digit($_GET['image'])) { http_response_code(404); exit; }
     $accountId = (int)$_SESSION['account_id'];
@@ -324,7 +324,7 @@ if (isset($_SESSION['account_id'])) {
 }
 ?>
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>vipv123chat — Поддержка</title>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>vipv123chat — Поддержка</title><link rel="manifest" href="/vipv-client.webmanifest"><link rel="apple-touch-icon" href="/vipv-icon.php?size=192"><meta name="theme-color" content="#2563eb"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Поддержка">
 <style>
 :root{color-scheme:light dark;--bg:#edf2f7;--panel:#fff;--text:#172235;--muted:#64748b;--line:#dbe3ee;--bubble:#fff;--accent:#2563eb;font:16px system-ui,sans-serif}
 @media(prefers-color-scheme:dark){:root:not([data-theme]){color-scheme:dark;--bg:#111827;--panel:#1b2433;--text:#e7edf7;--muted:#a4b1c4;--line:#344054;--bubble:#273449}}
@@ -332,11 +332,14 @@ if (isset($_SESSION['account_id'])) {
 :root[data-theme=light]{color-scheme:light}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);min-height:100dvh}button,input,textarea,select{font:inherit}button{cursor:pointer;border:0;border-radius:10px;padding:12px 16px;background:var(--accent);color:#fff}button:disabled{opacity:.5}input,textarea,select{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:10px;padding:12px}small,.muted{color:var(--muted)}.error{color:#e05b60;padding:8px 16px;margin:0}.login{max-width:420px;margin:10vh auto 0;padding:28px;background:var(--panel);border:1px solid var(--line);border-radius:18px;width:calc(100% - 32px)}.login label{display:block;margin:16px 0}.login input,.login button{display:block;width:100%;margin-top:6px}.login h1{margin:0;font-size:24px}
 .app{height:100vh;height:100dvh;max-width:980px;margin:auto;display:flex;flex-direction:column;border-inline:1px solid var(--line);overflow:hidden}
-.top{display:flex;align-items:center;gap:12px;padding:12px 18px;background:var(--panel);border-bottom:1px solid var(--line)}.avatar{width:42px;height:42px;flex:none;background:var(--accent);color:white;border-radius:50%;display:grid;place-items:center;font-weight:700}.heading{flex:1;min-width:0}.heading strong,.heading small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.top select{padding:7px;max-width:110px;font-size:13px}.secondary{background:transparent;color:var(--muted);padding:8px;font-size:13px}
+.top{padding-top:env(safe-area-inset-top);display:flex;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 18px 12px;background:var(--panel);border-bottom:1px solid var(--line)}.avatar{width:42px;height:42px;flex:none;background:var(--accent);color:white;border-radius:50%;display:grid;place-items:center;font-weight:700}.heading{flex:1;min-width:0}.heading strong,.heading small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.top select{padding:7px;max-width:110px;font-size:13px}.secondary{background:transparent;color:var(--muted);padding:8px;font-size:13px}
 .history{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:24px clamp(12px,4vw,42px)}.history:before{content:'';flex:1 0 0;min-height:0}.bubble{flex:none;align-self:flex-start;max-width:min(82%,650px);padding:10px 14px;border-radius:16px 16px 16px 4px;background:var(--bubble);overflow-wrap:anywhere;white-space:pre-wrap}.mine{align-self:flex-end;background:var(--accent);color:white;border-radius:16px 16px 4px 16px}.bubble img{display:block;max-width:100%;max-height:320px;object-fit:contain;border-radius:8px;margin-top:6px}.attach{display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:8px}.attach input{max-width:100%;font-size:12px;padding:5px}.bubble small{display:block;font-size:11px;text-align:right;margin-top:6px}.mine small{color:#dbeafe}.empty{margin:auto;color:var(--muted);text-align:center}
 .bottom{background:var(--panel);border-top:1px solid var(--line);padding:10px 16px max(10px,env(safe-area-inset-bottom))}.composer{display:flex;align-items:flex-end;gap:8px}.composer textarea{flex:1;min-width:0;resize:vertical;max-height:130px;min-height:46px}.hint{display:block;font-size:12px;margin:7px 0 0}.status{font-size:12px;color:var(--muted)}
-@media(max-width:520px){.top{padding:10px;gap:8px}.avatar{width:34px;height:34px}.top select{max-width:85px}.history{padding:14px 10px}.bottom{padding-inline:10px}.composer button{padding-inline:10px}.hint{display:none}}
+@media(max-width:520px){.top{padding:calc(10px + env(safe-area-inset-top)) 10px 10px;gap:8px;flex-wrap:wrap}.heading{min-width:100px}.avatar{width:34px;height:34px}.top select{max-width:85px}.history{padding:14px 10px}.bottom{padding-inline:10px}.composer button{padding-inline:10px}.hint{display:none}}
 </style></head><body>
+<script nonce="<?=esc($nonce)?>">
+if(window.isSecureContext&&'serviceWorker' in navigator){navigator.serviceWorker.register('/vipv-client-sw.js',{scope:'/portal.php'}).catch(()=>{})}
+</script>
 <?php if (isset($_SESSION['account_id'])): ?>
 <main class="app"><header class="top"><div class="avatar" aria-hidden="true">V</div><div class="heading"><strong>vipv123chat</strong><small>Поддержка · <?=esc($_SESSION['login'])?></small><span class="status" id="status" role="status">Загрузка…</span></div>
 <button type="button" class="secondary" id="sound" aria-pressed="false">Звук: выкл.</button><select id="theme" aria-label="Тема"><option value="auto">Авто</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select>
