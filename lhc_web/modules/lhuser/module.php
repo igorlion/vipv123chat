@@ -78,6 +78,12 @@ $ViewList['avatarbuilder'] = array(
     'functions' => array( 'selfedit' )
 );
 
+$ViewList['portalaccounts'] = array(
+    'params' => array(),
+    'uparams' => array(),
+    'functions' => array('createuser','edituser')
+);
+
 $ViewList['userlist'] = array(
     'params' => array(),
     'uparams' => array('user_id', 'email' , 'name' , 'username' , 'surname', 'group_ids', 'disabled', 'export','timefrom','timeto','timefrom_minutes','timefrom_hours','timeto_hours','timeto_minutes','department_ids','department_group_ids','team_lead_user_id'),
