@@ -40,6 +40,13 @@
 
             <?php include_once(erLhcoreClassDesign::designtpl('pagelayouts/parts/top_menu_multiinclude.tpl.php'));?>
 
+            <li class="nav-item d-flex align-items-center px-2">
+                <select id="vipv-admin-theme" class="form-select form-select-sm" aria-label="Тема интерфейса" title="Тема интерфейса" onchange="if(window.vipvAdminTheme)window.vipvAdminTheme.set(this.value)">
+                    <option value="auto">Авто</option>
+                    <option value="light">Светлая</option>
+                    <option value="dark">Тёмная</option>
+                </select>
+            </li>
             <browser-notification></browser-notification>
             <audio-checker></audio-checker>
 
