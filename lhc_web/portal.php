@@ -156,8 +156,8 @@ if (PHP_SAPI === 'cli') {
         exit(1);
     }
     $password = rtrim((string) fgets(STDIN), "\r\n");
-    if (strlen($password) < 12 || strlen($password) > 72) {
-        fwrite(STDERR, "Password must be 12-72 bytes.\n");
+    if (strlen($password)<8 || strlen($password) > 72) {
+        fwrite(STDERR, "Password must be 8-72 bytes.\n");
         exit(1);
     }
     portalAccountCreate(portalDb(),$argv[2],$password);
