@@ -6,9 +6,11 @@
                 <li class="position-absolute me-0 border-0 pt-2" style="right: 0">
                     <a href="#" onclick="ee.emitEvent('svelteToggleList',['rmtoggle']);" title="<?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('pagelayout/pagelayout','Hide/Show chats toolbar')?>"><span class="material-icons me-0">menu</span></a>
                 </li>
-				<li class="nav-item">
-                    <a class="nav-link" href="<?php echo erLhcoreClassDesign::baseurl('/')?>" onclick="$('#tabs a[href=\'#dashboard\']').tab('show');return !($('#tabs a[href=\'#dashboard\']').length > 0);"><i class="material-icons md-18">home</i>Обращения</a>
-                </li>
+				<?php if ((int)$currentUser->getUserID()===1 && $currentUser->hasAccessTo('lhchat','use')): ?>
+                <li class="nav-item"><a class="nav-link" href="<?php echo erLhcoreClassDesign::baseurl('chat/portalinbox')?>"><i class="material-icons">home</i>Обращения</a></li>
+                <?php else: ?>
+                <li class="nav-item"><a class="nav-link" href="<?php echo erLhcoreClassDesign::baseurl('/')?>"><i class="material-icons">home</i>Обращения</a></li>
+                <?php endif; ?>
                 <?php if ($currentUser->hasAccessTo('lhchat','use')): ?>
                 <li class="nav-item"><a class="nav-link" href="<?php echo erLhcoreClassDesign::baseurl('chat/list')?>"><i class="material-icons">chat</i>Переписка</a></li>
                 <?php endif; ?>
@@ -18,6 +20,7 @@
                 <li class="nav-item"><a class="nav-link" href="/portal.php" target="_blank" rel="noopener"><i class="material-icons">open_in_new</i>Клиентский чат</a></li>
                 <li class="nav-item"><a class="nav-link" href="#vipv-advanced-menu" data-bs-toggle="collapse" role="button" aria-expanded="false" aria-controls="vipv-advanced-menu"><i class="material-icons">settings</i>Расширенный режим<i class="material-icons arrow">chevron_right</i></a>
                 <ul class="nav nav-second-level collapse" id="vipv-advanced-menu">
+                <li class="nav-item"><a class="nav-link" href="<?php echo erLhcoreClassDesign::baseurl('/')?>">Исходная панель</a></li>
                 <?php include(erLhcoreClassDesign::designtpl('pagelayouts/parts/sidemenu/chat/chat.tpl.php'));?>
                 <?php include(erLhcoreClassDesign::designtpl('pagelayouts/parts/sidemenu/settings/settings.tpl.php'));?>
     	        <?php include(erLhcoreClassDesign::designtpl('pagelayouts/parts/top_menu_modules_container.tpl.php.tpl.php'));?>	
