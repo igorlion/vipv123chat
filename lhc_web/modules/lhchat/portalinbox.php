@@ -46,6 +46,29 @@ try {
     }
 } catch(Throwable $ex) {$error='Не удалось загрузить обращения.';error_log('vipv inbox: '.get_class($ex));}
 $preview=static function($s){return trim(preg_replace('/\[file=[^\]]+\]/',' [Изображение или файл] ',(string)$s));};
+// Reuse native file endpoint so its operator and image verification policies remain effective.
+$renderMessage=static function(array $msg) use($e,$currentUser,$preview): string {
+    $text=(string)$msg['msg'];
+    if (!$currentUser->hasAccessTo('lhfile','use_operator')) return $e($preview($text));
+    $parts=preg_split('/(\[file=(\d+)_([a-f0-9]{32})(?:_img)?\])/',$text,-1,PREG_SPLIT_DELIM_CAPTURE);
+    if ($parts===false) return $e($preview($text));
+    $html='';
+    for ($i=0;$i<count($parts);$i+=4) {
+        $html.=$e($parts[$i]);
+        if (!isset($parts[$i+3])) break;
+        $fallback='[Изображение или файл]';
+        try {
+            $file=erLhcoreClassModelChatFile::fetch((int)$parts[$i+2]);
+            if (is_object($file) && (int)$file->chat_id===(int)$msg['chat_id'] && (int)$file->tmp===0 && hash_equals($file->security_hash,$parts[$i+3]) && in_array($file->type,['image/png','image/jpeg'],true)) {
+                $link=erLhcoreClassDesign::baseurl('file/downloadfile').'/'.(int)$file->id.'/'.$file->security_hash.'/(inline)/true';
+                $html.='<a class="vipv-image-link" href="'.$e($link).'" target="_blank" rel="noopener noreferrer"><img class="vipv-image" src="'.$e($link).'" alt="Скриншот" loading="lazy" decoding="async"></a>';
+                continue;
+            }
+        } catch (Throwable $ignored) {}
+        $html.=$e($fallback);
+    }
+    return $html;
+};
 ob_start();
 ?>
 <style>
@@ -60,7 +83,7 @@ body.vipv-inbox-page #menu-rmtoggle{display:none!important}
 .vipv-history:before{content:'';flex:1 0 0;min-height:0}
 .vipv-msg{flex:none;align-self:flex-start;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 14px;background:var(--bs-tertiary-bg);border:1px solid var(--bs-border-color);border-radius:14px}
 .vipv-msg.op{align-self:flex-end;background:var(--bs-primary-bg-subtle)}
-.vipv-msg small{display:block;text-align:right;opacity:.7}
+.vipv-image-link{display:block;margin-top:4px}.vipv-image{display:block;max-width:100%;width:auto;max-height:340px;object-fit:contain;border-radius:8px}.vipv-msg small{display:block;text-align:right;opacity:.7}
 @media(max-width:700px){.vipv-inbox{grid-template-columns:1fr}.vipv-clients{max-height:32vh;border-right:0;border-bottom:1px solid var(--bs-border-color)}.vipv-thread{min-height:40vh}}
 </style>
 <div class="d-flex justify-content-between align-items-center mb-3"><h1 class="h3 mb-0">Обращения клиентов</h1><a id="vipv-refresh" class="btn btn-outline-secondary btn-sm" href="<?=$e($url.'?client='.$selected.'&q='.rawurlencode($search).'&page='.$page)?>">Обновить</a><small id="vipv-sync-status" class="text-muted" role="status">Автообновление</small></div>
@@ -74,8 +97,8 @@ body.vipv-inbox-page #menu-rmtoggle{display:none!important}
 <section class="vipv-thread" id="vipv-thread">
 <?php if($selectedRow):?><header class="p-3 border-bottom d-flex justify-content-between align-items-center gap-2"><div><strong><?=$e($selectedRow['login'])?></strong><div class="small text-muted"><?=((int)$selectedRow['disabled']?'Доступ заблокирован':'Клиент поддержки')?></div></div><a class="btn btn-primary chat-link" href="#/chat-id-<?=(int)$selectedRow['target']?>">Открыть чат и ответить</a></header>
 <div class="vipv-history" id="vipv-history"><?php if(!$canSeeText):?><p>Для просмотра используйте штатное окно чата.</p><?php endif;?>
-<?php foreach($messages as $msg):?><div class="vipv-msg <?=((int)$msg['user_id']>0?'op':'')?>"><?=$e($preview($msg['msg']))?><small><?=$e(date('d.m H:i',(int)$msg['time']))?></small></div><?php endforeach;?></div>
-<footer class="p-2 border-top text-muted small">Последние 100 сообщений по аккаунту. Ответы и вложения — в штатном окне чата.</footer>
+<?php foreach($messages as $msg):?><div class="vipv-msg <?=((int)$msg['user_id']>0?'op':'')?>"><?=$renderMessage($msg)?><small><?=$e(date('d.m H:i',(int)$msg['time']))?></small></div><?php endforeach;?></div>
+<footer class="p-2 border-top text-muted small">Последние 100 сообщений по аккаунту. Отправка — в штатном окне чата.</footer>
 
 <?php else:?><div class="p-4 text-muted">Выберите клиента.</div><?php endif;?>
 </section></div>
