@@ -1,0 +1,25 @@
+{
+  "id": "/portal.php",
+  "name": "vipv123chat — Поддержка",
+  "short_name": "Поддержка",
+  "lang": "ru",
+  "start_url": "/portal.php",
+  "scope": "/portal.php",
+  "display": "standalone",
+  "background_color": "#edf2f7",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "/vipv-icon.php?size=192",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/vipv-icon.php?size=512",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
