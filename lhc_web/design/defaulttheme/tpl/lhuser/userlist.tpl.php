@@ -1,4 +1,8 @@
 <h1><?php include(erLhcoreClassDesign::designtpl('lhuser/titles/userlist.tpl.php')); ?></h1>
+<?php if ((int)$currentUser->getUserID() === 1 && $currentUser->hasAccessTo('lhuser','createuser') && $currentUser->hasAccessTo('lhuser','edituser')): ?>
+<p><a class="btn btn-primary" href="<?php echo htmlspecialchars(erLhcoreClassDesign::baseurl('user/portalaccounts'),ENT_QUOTES,'UTF-8')?>">Клиентские аккаунты</a></p>
+<?php endif; ?>
+
 
 <?php include(erLhcoreClassDesign::designtpl('lhuser/userlist/search_panel.tpl.php')); ?>
 
