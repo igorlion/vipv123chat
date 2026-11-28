@@ -4,6 +4,8 @@ $Module = array( "name" => "Chat");
 
 $ViewList = array();
 
+$ViewList['portalinbox'] = array('params'=>array(),'uparams'=>array(),'functions'=>array('use'));
+
 $ViewList['adminchat'] = array(
     'params' => array('chat_id'),
     'uparams' => array('remember','arg','ol'),
