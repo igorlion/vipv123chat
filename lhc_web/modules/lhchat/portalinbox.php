@@ -10,10 +10,12 @@ $search=is_string($_GET['q']??null)?substr(trim($_GET['q']),0,64):'';
 $selected=max(0,(int)($_GET['client']??0));
 $page=max(1,min(10000,(int)($_GET['page']??1)));
 $rows=[];$messages=[];$selectedRow=null;$target=null;$error='';$hasMore=false;
-$canSeeText=false;
+$canSeeText=false;$incomingId=0;
 try {
     $canSeeText=(int)erLhcoreClassModelChatConfig::fetch('guardrails_enabled')->current_value!==1 || $currentUser->hasAccessTo('lhchat','see_sensitive_information');
     $db=portalDb();
+    // Independent of search, pagination and the selected conversation. Owner-only inbox.
+    $incomingId=(int)$db->query('SELECT COALESCE(MAX(m.id),0) FROM lh_msg m JOIN vipv_portal_chats p ON p.chat_id=m.chat_id JOIN lh_chat c ON c.id=p.chat_id WHERE m.user_id=0')->fetchColumn();
     $sql='SELECT a.id,a.login,a.disabled,MAX(c.last_msg_id) latest FROM vipv_portal_accounts a JOIN vipv_portal_chats p ON p.account_id=a.id JOIN lh_chat c ON c.id=p.chat_id WHERE LOCATE(?,a.login)>0 GROUP BY a.id,a.login,a.disabled ORDER BY latest DESC,a.id DESC LIMIT 51 OFFSET '.(($page-1)*50);
     $q=$db->prepare($sql);$q->execute([$search]);$accounts=$q->fetchAll(PDO::FETCH_ASSOC);
     $hasMore=count($accounts)>50;$accounts=array_slice($accounts,0,50);
@@ -87,9 +89,9 @@ body.vipv-inbox-page #menu-rmtoggle{display:none!important}
 .vipv-image-link{display:block;margin-top:4px}.vipv-image{display:block;max-width:100%;width:auto;max-height:340px;object-fit:contain;border-radius:8px}.vipv-msg small{display:block;text-align:right;opacity:.7}
 @media(max-width:700px){.vipv-inbox{grid-template-columns:1fr}.vipv-clients{max-height:32vh;border-right:0;border-bottom:1px solid var(--bs-border-color)}.vipv-thread{min-height:40vh}}
 </style>
-<div class="d-flex justify-content-between align-items-center mb-3"><h1 class="h3 mb-0">Обращения клиентов</h1><a id="vipv-refresh" class="btn btn-outline-secondary btn-sm" href="<?=$e($url.'?client='.$selected.'&q='.rawurlencode($search).'&page='.$page)?>">Обновить</a><small id="vipv-sync-status" class="text-muted" role="status">Автообновление</small></div>
+<div class="d-flex justify-content-between align-items-center mb-3"><h1 class="h3 mb-0">Обращения клиентов</h1><button type="button" id="vipv-sound" class="btn btn-outline-secondary btn-sm" aria-pressed="false">Звук: выкл.</button><a id="vipv-refresh" class="btn btn-outline-secondary btn-sm" href="<?=$e($url.'?client='.$selected.'&q='.rawurlencode($search).'&page='.$page)?>">Обновить</a><small id="vipv-sync-status" class="text-muted" role="status">Автообновление</small></div>
 <?php if($error):?><div class="alert alert-danger"><?=$e($error)?></div><?php endif;?>
-<div class="vipv-inbox" id="vipv-inbox" data-client="<?=$selected?>">
+<div class="vipv-inbox" id="vipv-inbox" data-client="<?=$selected?>" data-incoming="<?=$incomingId?>">
 <aside class="vipv-clients"><form method="get" action="<?=$e($url)?>" class="p-2 d-flex gap-1"><input class="form-control form-control-sm" name="q" value="<?=$e($search)?>" placeholder="Найти клиента"><button class="btn btn-sm btn-outline-secondary">Найти</button></form>
 <div id="vipv-client-list"><?php foreach($rows as $row):?><a class="vipv-client <?=((int)$row['id']===$selected?'active':'')?>" href="<?=$e($url.'?client='.$row['id'].'&q='.rawurlencode($search).'&page='.$page)?>"><div class="d-flex justify-content-between"><strong><?=$e($row['login'])?></strong><?php if($row['unread']):?><span class="badge bg-primary">Новые</span><?php endif;?></div><small class="text-muted"><?=$e($canSeeText&&$row['last']?$preview($row['last']['msg']):'Переписка')?></small><?php if($row['last']):?><small class="text-muted"><?=$e(date('d.m H:i',(int)$row['last']['time']))?></small><?php endif;?></a><?php endforeach;?>
 <?php if(!$rows):?><p class="text-muted p-3">Обращений нет.</p><?php endif;?>
@@ -126,6 +128,17 @@ const root=document.getElementById('vipv-inbox'), status=document.getElementById
 if(!root||!status)return;
 const initial=document.getElementById('vipv-history');if(initial)initial.scrollTop=initial.scrollHeight;
 let busy=false,sending=false,uploaded=null;
+let latest=Number(root.dataset.incoming)||0,audio=null,soundEnabled=false;
+const sound=document.getElementById('vipv-sound');
+try{soundEnabled=localStorage.getItem('vipv-admin-sound')==='on'}catch(e){}
+function labelSound(){sound.textContent=soundEnabled?(audio&&audio.state==='running'?'Звук: вкл.':'Звук: активировать'):'Звук: выкл.';sound.setAttribute('aria-pressed',String(soundEnabled))}
+function saveSound(){try{localStorage.setItem('vipv-admin-sound',soundEnabled?'on':'off')}catch(e){}}
+async function unlockAudio(){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw Error('unsupported');if(!audio){audio=new AC();audio.addEventListener('statechange',labelSound)}if(audio.state!=='running')await audio.resume();labelSound()}
+function tone(){if(!soundEnabled||!audio||audio.state!=='running')return;try{for(const [offset,hz] of [[0,780],[.18,1040]]){const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+offset;o.type='sine';o.frequency.value=hz;g.gain.setValueAtTime(.10,t);g.gain.exponentialRampToValueAtTime(.001,t+.16);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.17)}}catch(e){}}
+labelSound();
+sound.addEventListener('click',async()=>{if(soundEnabled&&audio&&audio.state==='running'){soundEnabled=false;saveSound();labelSound();return}soundEnabled=true;saveSound();try{await unlockAudio();tone()}catch(e){sound.textContent='Звук недоступен'}});
+document.addEventListener('pointerdown',e=>{if(root.isConnected&&e.target!==sound&&soundEnabled&&(!audio||audio.state!=='running'))unlockAudio().catch(()=>{})});
+document.addEventListener('keydown',()=>{if(root.isConnected&&soundEnabled&&(!audio||audio.state!=='running'))unlockAudio().catch(()=>{})});
 async function refresh(){
  if(busy||sending||!root.isConnected)return;
  busy=true;
@@ -135,6 +148,8 @@ async function refresh(){
   const res=await fetch(url,{cache:'no-store',credentials:'same-origin'});
   if(!res.ok)throw Error('request');
   const doc=new DOMParser().parseFromString(await res.text(),'text/html');
+  const incoming=doc.getElementById('vipv-inbox');if(!incoming)throw Error('response');
+  const nextId=Number(incoming.dataset.incoming)||0;if(nextId>latest){latest=nextId;tone()}
   for(const id of ['vipv-client-list','vipv-thread']){
    const current=document.getElementById(id), next=doc.getElementById(id);
    if(!current||!next)throw Error('response');
@@ -178,7 +193,7 @@ root.addEventListener('submit',async e=>{
  finally{sending=false;button.disabled=false;input.disabled=false;if(attachment)attachment.disabled=false;refresh()}
 });
 const button=document.getElementById('vipv-refresh');button.addEventListener('click',e=>{e.preventDefault();refresh()});
-const timer=setInterval(()=>{if(!root.isConnected){clearInterval(timer);return}if(!document.hidden)refresh()},5000);
+const timer=setInterval(()=>{if(!root.isConnected){clearInterval(timer);return}refresh()},5000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&root.isConnected)refresh()});
 })();
 </script>
