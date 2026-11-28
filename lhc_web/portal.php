@@ -222,6 +222,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         header('Location: /portal.php', true, 303); exit;
     }
     if (($_POST['action'] ?? '') === 'send') {
+        $ajax = ($_SERVER['HTTP_X_PORTAL_REQUEST'] ?? '') === '1';
         if (!isset($_SESSION['account_id'])) { http_response_code(403); exit; }
         $message = is_string($_POST['message'] ?? null) ? trim($_POST['message']) : '';
         try {
@@ -246,10 +247,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             if (($message === '' && $upload === null) || mb_strlen($message) > 500) throw new DomainException('Введите сообщение до 500 символов или прикрепите изображение.');
             portalSend((int)$_SESSION['account_id'], $message, $upload);
+            if ($ajax) {
+                header('Content-Type: application/json; charset=UTF-8');
+                echo json_encode(['ok'=>true]); exit;
+            }
             header('Location: /portal.php', true, 303); exit;
         } catch (Throwable $e) {
             error_log('vipv portal send: ' . get_class($e) . ' at ' . basename($e->getFile()) . ':' . $e->getLine());
             $error = $e instanceof DomainException ? $e->getMessage() : 'Не удалось сохранить сообщение или изображение. Повторите попытку.';
+            if ($ajax) {
+                http_response_code($e instanceof DomainException ? 422 : 500);
+                header('Content-Type: application/json; charset=UTF-8');
+                echo json_encode(['ok'=>false,'error'=>$error],JSON_INVALID_UTF8_SUBSTITUTE); exit;
+            }
         }
     } else {
     $login = is_string($_POST['login'] ?? null) ? trim($_POST['login']) : '';
@@ -326,22 +336,45 @@ const fmt=new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',hour:'2
 function time(ts){return fmt.format(new Date(Number(ts)*1000))}
 history.querySelectorAll('time[data-ts]').forEach(el=>el.textContent=time(el.dataset.ts));history.scrollTop=history.scrollHeight;
 input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!e.ctrlKey&&!e.altKey&&!e.metaKey){e.preventDefault();if(input.value.trim()||document.getElementById('screenshot').files.length)form.requestSubmit()}});
-let sending=false;form.addEventListener('submit',e=>{if(sending){e.preventDefault();return}if(!input.value.trim()&&!document.getElementById('screenshot').files.length){e.preventDefault();return}sending=true;document.getElementById('send').disabled=true});
+let sending=false;
+form.addEventListener('submit',async e=>{
+    e.preventDefault();
+    if(sending||(!input.value.trim()&&!attachment.files.length))return;
+    if(soundEnabled)unlockAudio().catch(()=>{});
+    const payload=new FormData(form), button=document.getElementById('send');
+    sending=true;button.disabled=true;input.disabled=true;attachment.disabled=true;
+    status.textContent='Отправка…';
+    let failure='';
+    try{
+        const res=await fetch('/portal.php',{method:'POST',body:payload,headers:{'X-Portal-Request':'1'},credentials:'same-origin',cache:'no-store'});
+        if(res.status===403||res.status===401)throw Error('Сессия завершена. Скопируйте текст и войдите снова.');
+        const data=await res.json();
+        if(!res.ok||data.ok!==true)throw Error(data.error||'Не удалось отправить сообщение.');
+        input.value='';attachment.value='';
+    }catch(e){failure=e.message||'Не удалось подтвердить отправку. Проверьте переписку перед повтором.';}
+    finally{sending=false;button.disabled=false;input.disabled=false;attachment.disabled=false;await poll();if(failure){status.textContent=failure;window.alert(failure)}}
+});
 const attachment=document.getElementById('screenshot');
 function useImage(files){const file=Array.from(files).find(f=>['image/png','image/jpeg'].includes(f.type));if(!file)return false;try{const dt=new DataTransfer();dt.items.add(file);attachment.files=dt.files;return true}catch(e){return false}}
 input.addEventListener('paste',e=>{if(useImage(e.clipboardData.files))e.preventDefault()});
 history.addEventListener('dragover',e=>{if(Array.from(e.dataTransfer.types).includes('Files'))e.preventDefault()});history.addEventListener('drop',e=>{e.preventDefault();useImage(e.dataTransfer.files)});
-let busy=false,previous=null,latest=0,initialized=false,audio=null,soundEnabled=false;
+let busy=false,previous=null,latest=0,audio=null,soundEnabled=false;
+try{soundEnabled=localStorage.getItem('vipv-sound')==='on'}catch(e){}
 const sound=document.getElementById('sound');
-function soundLabel(){sound.textContent=soundEnabled?'Звук: вкл.':'Звук: выкл.';sound.setAttribute('aria-pressed',String(soundEnabled))}
+function soundLabel(){sound.textContent=soundEnabled?(audio&&audio.state==='running'?'Звук: вкл.':'Звук: нажмите для активации'):'Звук: выкл.';sound.setAttribute('aria-pressed',String(soundEnabled))}
+function saveSound(){try{localStorage.setItem('vipv-sound',soundEnabled?'on':'off')}catch(e){}}
+async function unlockAudio(){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw Error('unsupported');if(!audio){audio=new AC();audio.addEventListener('statechange',soundLabel)}if(audio.state!=='running')await audio.resume();soundLabel()}
 function tone(){if(!soundEnabled||!audio||audio.state!=='running')return;try{const o=audio.createOscillator(),g=audio.createGain();o.type='sine';o.frequency.setValueAtTime(780,audio.currentTime);g.gain.setValueAtTime(.07,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.22);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+.24)}catch(e){}}
-sound.addEventListener('click',async()=>{if(soundEnabled){soundEnabled=false;soundLabel();return}try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw Error('unsupported');audio=audio||new AC();await audio.resume();soundEnabled=audio.state==='running';soundLabel();tone()}catch(e){sound.textContent='Звук недоступен'}});
+soundLabel();
+sound.addEventListener('click',async()=>{if(soundEnabled&&audio&&audio.state==='running'){soundEnabled=false;saveSound();soundLabel();return}soundEnabled=true;saveSound();try{await unlockAudio();tone()}catch(e){sound.textContent='Звук недоступен'}});
+document.addEventListener('pointerdown',e=>{if(e.target!==sound&&soundEnabled&&(!audio||audio.state!=='running'))unlockAudio().catch(()=>{})});
+document.addEventListener('keydown',()=>{if(soundEnabled&&(!audio||audio.state!=='running'))unlockAudio().catch(()=>{})});
 for(const el of history.querySelectorAll('[data-id]'))latest=Math.max(latest,Number(el.dataset.id));
-function render(rows){if(initialized&&rows.some(m=>Number(m.id)>latest&&Number(m.user_id)>0))tone();for(const m of rows)latest=Math.max(latest,Number(m.id));initialized=true;const signature=JSON.stringify(rows);if(signature===previous)return;previous=signature;const near=history.scrollHeight-history.scrollTop-history.clientHeight<100;const oldTop=history.scrollTop;const frag=document.createDocumentFragment();
+function render(rows){if(rows.some(m=>Number(m.id)>latest&&Number(m.user_id)>0))tone();for(const m of rows)latest=Math.max(latest,Number(m.id));const signature=JSON.stringify(rows);if(signature===previous)return;previous=signature;const near=history.scrollHeight-history.scrollTop-history.clientHeight<100;const oldTop=history.scrollTop;const frag=document.createDocumentFragment();
 if(!rows.length){const p=document.createElement('p');p.className='empty';p.textContent='Напишите нам. Ответ появится здесь.';frag.append(p)}
 for(const m of rows){const d=document.createElement('div');d.className='bubble'+(Number(m.user_id)===0?' mine':'');d.dataset.id=m.id;const span=document.createElement('span');span.textContent=m.msg;const small=document.createElement('small');small.textContent=time(m.time);d.append(span);if(m.image){const a=document.createElement('a'),img=document.createElement('img');a.href='/portal.php?image='+encodeURIComponent(m.image);a.target='_blank';a.rel='noopener';img.src=a.href;img.alt='Скриншот';img.loading='lazy';a.append(img);d.append(a)}d.append(small);frag.append(d)}
 history.replaceChildren(frag);history.scrollTop=near?history.scrollHeight:oldTop}
-async function poll(){if(busy||document.hidden||sending)return;busy=true;const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),8000);try{const res=await fetch('/portal.php?history=1',{cache:'no-store',credentials:'same-origin',signal:controller.signal});if(res.status===401){status.textContent='Сессия завершена. Войдите снова.';location.reload();return}if(!res.ok)throw Error('request');const data=await res.json();if(!Array.isArray(data.messages))throw Error('response');render(data.messages);status.textContent='Переписка обновлена'}catch(e){status.textContent='Нет связи. Повторяем…'}finally{clearTimeout(timeout);busy=false}}
+async function poll(){if(busy||sending)return;busy=true;const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),8000);try{const res=await fetch('/portal.php?history=1',{cache:'no-store',credentials:'same-origin',signal:controller.signal});if(res.status===401){status.textContent='Сессия завершена. Войдите снова.';location.reload();return}if(!res.ok)throw Error('request');const data=await res.json();if(!Array.isArray(data.messages))throw Error('response');render(data.messages);status.textContent='Переписка обновлена'}catch(e){status.textContent='Нет связи. Повторяем…'}finally{clearTimeout(timeout);busy=false}}
 poll();setInterval(poll,4000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
 })();
 </script>
