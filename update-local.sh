@@ -14,6 +14,9 @@ compose=(docker compose --env-file .env.local -f compose.local.yaml)
   php -l design/defaulttheme/tpl/pagelayouts/main.php
   php -l design/defaulttheme/tpl/pagelayouts/parts/page_head_css.tpl.php
   php -l design/defaulttheme/tpl/pagelayouts/parts/top_menu.tpl.php
+  php -l design/defaulttheme/tpl/pagelayouts/parts/page_head_logo_back_office.tpl.php
+  php -l design/defaulttheme/tpl/pagelayouts/parts/path.tpl.php
+  php -l design/defaulttheme/tpl/pagelayouts/parts/page_head.tpl.php
   find cache/compiledtemplates -maxdepth 1 -type f -name "*.php" -delete
 '
 echo "Update complete. Refresh the browser."
