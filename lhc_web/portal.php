@@ -38,11 +38,11 @@ function portalSend(int $accountId, string $message, ?array $upload = null): voi
         $q->execute([$accountId]);
         $account = $q->fetch(PDO::FETCH_ASSOC);
         if (!$account) throw new RuntimeException('Account unavailable');
-        $q = $db->prepare('SELECT chat_id FROM vipv_portal_chats WHERE account_id=? ORDER BY chat_id DESC LIMIT 1');
+        $q = $db->prepare('SELECT p.chat_id FROM vipv_portal_chats p JOIN lh_chat c ON c.id=p.chat_id WHERE p.account_id=? AND c.status IN (0,1) AND c.status_sub NOT IN (2,3,5,6,9) ORDER BY p.chat_id DESC LIMIT 1');
         $q->execute([$accountId]);
         $id = $q->fetchColumn();
         $chat = $id ? erLhcoreClassModelChat::fetchAndLock((int)$id) : false;
-        if (!is_object($chat) || !in_array((int)$chat->status,[0,1],true) || (int)$chat->status_sub !== 0) {
+        if (!is_object($chat) || !in_array((int)$chat->status,[0,1],true) || in_array((int)$chat->status_sub,[2,3,5,6,9],true)) {
             $dep = erLhcoreClassModelDepartament::findOne(['filter'=>['disabled'=>0,'hidden'=>0],'sort'=>'sort_priority ASC, name ASC']);
             if (!is_object($dep)) throw new RuntimeException('No support department');
             $chat = new erLhcoreClassModelChat();
@@ -64,9 +64,9 @@ function portalSend(int $accountId, string $message, ?array $upload = null): voi
             if (!is_dir($dir) && !mkdir($dir, 0750, true) && !is_dir($dir)) throw new RuntimeException('Storage unavailable');
             $name = bin2hex(random_bytes(24)) . '.bin';
             $storedPath = $dir . $name;
-            if (!imagepng($upload['image'], $storedPath, 5)) throw new RuntimeException('Write failed');
+            if (!imagepng($upload['image'], $storedPath, 6)) throw new RuntimeException('Write failed');
             clearstatcache(true,$storedPath);
-            if (filesize($storedPath) > 8*1024*1024) throw new RuntimeException('Image too large');
+            if (filesize($storedPath) > 24*1024*1024) throw new RuntimeException('Image too large');
             $file = new erLhcoreClassModelChatFile();
             $file->name = $name;
             $file->upload_name = 'screenshot.png';
@@ -206,19 +206,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $upload = null;
             $raw = $_FILES['screenshot'] ?? null;
             if ($raw && $raw['error'] !== UPLOAD_ERR_NO_FILE) {
-                if ($raw['error'] !== UPLOAD_ERR_OK || $raw['size'] > 4*1024*1024 || !is_uploaded_file($raw['tmp_name'])) throw new DomainException('Invalid upload');
+                if (in_array($raw['error'],[UPLOAD_ERR_INI_SIZE,UPLOAD_ERR_FORM_SIZE],true) || $raw['size'] > 20*1024*1024) throw new DomainException('Изображение превышает 20 МБ.');
+                if ($raw['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($raw['tmp_name'])) throw new DomainException('Загрузка файла не завершилась.');
                 $info = @getimagesize($raw['tmp_name']);
-                if (!$info || !in_array($info[2],[IMAGETYPE_PNG,IMAGETYPE_JPEG],true) || $info[0]*$info[1] > 8000000) throw new DomainException('Invalid image');
+                if (!$info || !in_array($info[2],[IMAGETYPE_PNG,IMAGETYPE_JPEG],true)) throw new DomainException('Поддерживаются PNG и JPEG.');
+                if ($info[0]*$info[1] > 40000000 || max($info[0],$info[1]) > 12000) throw new DomainException('Слишком большое разрешение изображения (максимум 40 Мп).');
                 $image = $info[2] === IMAGETYPE_PNG ? @imagecreatefrompng($raw['tmp_name']) : @imagecreatefromjpeg($raw['tmp_name']);
-                if (!$image) throw new DomainException('Invalid image');
+                if (!$image) throw new DomainException('Не удалось прочитать изображение.');
+                $ratio = min(1, 2560 / max(imagesx($image),imagesy($image)));
+                if ($ratio < 1) {
+                    $scaled = imagescale($image,max(1,(int)round(imagesx($image)*$ratio)),max(1,(int)round(imagesy($image)*$ratio)),IMG_BILINEAR_FIXED);
+                    if (!$scaled) throw new RuntimeException('Resize failed');
+                    imagedestroy($image);
+                    $image = $scaled;
+                }
                 $upload = ['image'=>$image];
             }
-            if (($message === '' && $upload === null) || mb_strlen($message) > 500) throw new DomainException('Invalid message');
+            if (($message === '' && $upload === null) || mb_strlen($message) > 500) throw new DomainException('Введите сообщение до 500 символов или прикрепите изображение.');
             portalSend((int)$_SESSION['account_id'], $message, $upload);
             header('Location: /portal.php', true, 303); exit;
         } catch (Throwable $e) {
-            error_log('vipv portal send: ' . get_class($e));
-            $error = 'Не удалось отправить сообщение. Проверь текст или изображение (PNG/JPEG до 4 МБ и 8 Мп).';
+            error_log('vipv portal send: ' . get_class($e) . ' at ' . basename($e->getFile()) . ':' . $e->getLine());
+            $error = $e instanceof DomainException ? $e->getMessage() : 'Не удалось сохранить сообщение или изображение. Повторите попытку.';
         }
     } else {
     $login = is_string($_POST['login'] ?? null) ? trim($_POST['login']) : '';
@@ -285,7 +294,7 @@ if (isset($_SESSION['account_id'])) {
 <div class="history" id="history" role="log" aria-label="Переписка">
 <?php if (!$history): ?><p class="empty">Напишите нам. Ответ появится здесь.</p><?php endif; ?>
 <?php foreach ($history as $m): ?><div class="bubble <?=((int)$m['user_id']===0?'mine':'')?>" data-id="<?=(int)$m['id']?>"><span><?=esc((string)$m['msg'])?></span><?php if ($m['image']): ?><a href="/portal.php?image=<?=(int)$m['image']?>" target="_blank" rel="noopener"><img src="/portal.php?image=<?=(int)$m['image']?>" alt="Скриншот" loading="lazy"></a><?php endif; ?><small><time data-ts="<?=(int)$m['time']?>"><?=esc(gmdate('d.m H:i',(int)$m['time']))?> UTC</time></small></div><?php endforeach; ?>
-</div><footer class="bottom"><form method="post" enctype="multipart/form-data" id="composer"><label class="attach">Скриншот <input type="file" name="screenshot" id="screenshot" accept="image/png,image/jpeg"></label><div class="composer"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="send"><textarea name="message" id="message" rows="2" maxlength="500" placeholder="Написать сообщение…" aria-label="Сообщение"><?=esc($error !== '' && isset($message) ? $message : '')?></textarea><button id="send">Отправить</button></div></form><small class="hint">Enter — отправить · Shift+Enter — новая строка · последние 200 сообщений</small></footer></main>
+</div><footer class="bottom"><form method="post" enctype="multipart/form-data" id="composer"><label class="attach">Скриншот (до 20 МБ) <input type="file" name="screenshot" id="screenshot" accept="image/png,image/jpeg"></label><div class="composer"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="send"><textarea name="message" id="message" rows="2" maxlength="500" placeholder="Написать сообщение…" aria-label="Сообщение"><?=esc($error !== '' && isset($message) ? $message : '')?></textarea><button id="send">Отправить</button></div></form><small class="hint">Enter — отправить · Shift+Enter — новая строка · последние 200 сообщений</small></footer></main>
 <script nonce="<?=esc($nonce)?>">
 (()=>{'use strict';
 const history=document.getElementById('history'), status=document.getElementById('status'), theme=document.getElementById('theme'), input=document.getElementById('message'), form=document.getElementById('composer');
