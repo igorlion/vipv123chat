@@ -121,6 +121,21 @@ function portalSend(int $accountId, string $message, ?array $upload = null): voi
         error_log('vipv finish event: ' . get_class($e));
     }
 }
+// Only local raster files belonging to the exact conversation are eligible.
+function portalImagePath($file): ?string {
+    if (!is_object($file) || (int)$file->tmp !== 0 || !in_array($file->type,['image/png','image/jpeg'],true)) return null;
+    $chatId = (int)$file->chat_id;
+    if ($chatId <= 0) return null;
+    if ((int)$file->user_id === 0) {
+        if ($file->file_path !== 'var/storage/vipv/'.$chatId.'/' || !preg_match('/^[a-f0-9]{48}\.bin$/D',$file->name)) return null;
+    } elseif ((int)$file->user_id > 0) {
+        if (!preg_match('~^var/storage/[0-9]{4}y/[0-9]{2}/[0-9]{2}/'.$chatId.'/$~D',$file->file_path) || basename($file->name) !== $file->name) return null;
+    } else return null;
+    $base = realpath(__DIR__.'/var/storage');
+    $path = realpath(__DIR__.'/'.$file->file_path.$file->name);
+    if (!$base || !$path || !str_starts_with($path,$base.DIRECTORY_SEPARATOR) || !is_file($path)) return null;
+    return $path;
+}
 function portalHistory(int $accountId): array {
     $db = portalChatDb();
     $q = $db->prepare('SELECT m.id,m.msg,m.user_id,m.time,m.chat_id FROM lh_msg m INNER JOIN vipv_portal_chats p ON p.chat_id=m.chat_id WHERE p.account_id=? AND m.user_id>=0 ORDER BY m.id DESC LIMIT 200');
@@ -128,12 +143,14 @@ function portalHistory(int $accountId): array {
     $rows = array_reverse($q->fetchAll(PDO::FETCH_ASSOC));
     foreach ($rows as &$row) {
         $row['image'] = null;
-        if ((int)$row['user_id'] === 0 && preg_match('/\\[file=(\\d+)_([a-f0-9]{32})\\]/D', $row['msg'], $m)) {
-            $file = erLhcoreClassModelChatFile::fetch((int)$m[1]);
-            if (is_object($file) && (int)$file->chat_id === (int)$row['chat_id'] && hash_equals($file->security_hash,$m[2]) && str_starts_with($file->file_path,'var/storage/vipv/') && $file->type === 'image/png') {
-                $row['image'] = (int)$file->id;
-                $row['msg'] = str_replace($m[0],'',$row['msg']);
-            }
+        if (preg_match('/\[file=(\d+)_([a-f0-9]{32})(?:_img)?\]/', $row['msg'], $m)) {
+            try {
+                $file = erLhcoreClassModelChatFile::fetch((int)$m[1]);
+                if (is_object($file) && (int)$file->chat_id === (int)$row['chat_id'] && (int)$file->user_id === (int)$row['user_id'] && hash_equals($file->security_hash,$m[2]) && portalImagePath($file) !== null) {
+                    $row['image'] = (int)$file->id;
+                    $row['msg'] = str_replace($m[0],'',$row['msg']);
+                }
+            } catch (Throwable $e) { /* Missing attachment must not break history. */ }
         }
         unset($row['chat_id']);
     }
@@ -189,15 +206,21 @@ if (isset($_GET['image']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
     session_write_close();
     try {
         $db = portalChatDb();
-        $q = $db->prepare('SELECT f.id FROM lh_chat_file f JOIN vipv_portal_chats p ON p.chat_id=f.chat_id WHERE p.account_id=? AND f.id=? AND f.user_id=0 AND f.tmp=0');
+        $q = $db->prepare('SELECT f.id FROM lh_chat_file f JOIN vipv_portal_chats p ON p.chat_id=f.chat_id WHERE p.account_id=? AND f.id=? AND f.user_id>=0 AND f.tmp=0');
         $q->execute([$accountId,(int)$_GET['image']]);
         if (!$q->fetchColumn()) { http_response_code(404); exit; }
         $file = erLhcoreClassModelChatFile::fetch((int)$_GET['image']);
-        if (!is_object($file) || $file->type !== 'image/png' || !preg_match('~^var/storage/vipv/[0-9]+/$~D',$file->file_path) || !preg_match('/^[a-f0-9]{48}\\.bin$/D',$file->name)) { http_response_code(404); exit; }
-        $path = __DIR__ . '/' . $file->file_path . $file->name;
-        if (!is_file($path)) { http_response_code(404); exit; }
-        header('Content-Type: image/png');
-        header('Content-Disposition: inline; filename="screenshot.png"');
+        $path = portalImagePath($file);
+        if ($path === null) { http_response_code(404); exit; }
+        // Require a published message from the file owner, not just an uploaded file.
+        $token = '[file='.$file->id.'_'.$file->security_hash;
+        $q = $db->prepare('SELECT id FROM lh_msg WHERE chat_id=? AND user_id=? AND (LOCATE(?,msg)>0 OR LOCATE(?,msg)>0) LIMIT 1');
+        $q->execute([(int)$file->chat_id,(int)$file->user_id,$token.']',$token.'_img]']);
+        if (!$q->fetchColumn()) { http_response_code(404); exit; }
+        $info = @getimagesize($path);
+        if (!$info || ($info['mime'] ?? '') !== $file->type) { http_response_code(404); exit; }
+        header('Content-Type: '.$file->type);
+        header('Content-Disposition: inline; filename="screenshot.'.($file->type==='image/png'?'png':'jpg').'"');
         header('Content-Length: '.filesize($path));
         readfile($path);
     } catch (Throwable $e) { http_response_code(404); }
