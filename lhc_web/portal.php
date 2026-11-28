@@ -117,9 +117,20 @@ if (isset($_SESSION['last_seen']) && time() - $_SESSION['last_seen'] > 43200) {
     $_SESSION = [];
     session_regenerate_id(true);
 }
-$_SESSION['last_seen'] = time();
+if (!isset($_GET['history'])) $_SESSION['last_seen'] = time();
 $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 $error = '';
+$nonce = base64_encode(random_bytes(18));
+header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-$nonce'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+if (isset($_GET['history']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    header('Content-Type: application/json; charset=UTF-8');
+    if (!isset($_SESSION['account_id'])) { http_response_code(401); echo '{}'; exit; }
+    $accountId = (int)$_SESSION['account_id'];
+    session_write_close();
+    try { echo json_encode(['messages'=>portalHistory($accountId)], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE); }
+    catch (Throwable $e) { http_response_code(503); echo '{}'; }
+    exit;
+}
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!is_string($_POST['csrf'] ?? null) || !hash_equals($_SESSION['csrf'], $_POST['csrf'])) {
         http_response_code(403); exit('Invalid request');
@@ -183,21 +194,50 @@ if (isset($_SESSION['account_id'])) {
     catch (Throwable $e) { error_log('vipv portal history: ' . get_class($e)); $error = 'История временно недоступна.'; }
 }
 ?>
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>vipv123chat — Поддержка</title><style>
-:root{color-scheme:light dark;font:16px system-ui,sans-serif}body{margin:0;min-height:100dvh;display:grid;place-items:center;background:Canvas;color:CanvasText}main{width:min(680px,calc(100% - 40px));box-sizing:border-box;padding:28px;border:1px solid #8885;border-radius:18px}h1{font-size:24px;margin:0 0 8px}p{line-height:1.5}label{display:block;margin:16px 0}input,button{box-sizing:border-box;width:100%;padding:12px;font:inherit;border-radius:8px;border:1px solid #8887}input{display:block;margin-top:6px}button{background:#2563eb;color:white;cursor:pointer;border:0}small{opacity:.75}.error{color:#d14b45}.history{display:flex;flex-direction:column;gap:10px;max-height:55dvh;overflow:auto;padding:12px 0}.bubble{padding:12px;border-radius:12px;background:#8882;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere}.mine{align-self:flex-end;background:#2563eb;color:white}.bubble small{display:block}textarea{box-sizing:border-box;width:100%;font:inherit;padding:12px;border-radius:8px;margin:8px 0;resize:vertical}a{color:inherit}
-</style></head><body><main><h1>vipv123chat</h1><p>Служба поддержки</p>
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>vipv123chat — Поддержка</title>
+<style>
+:root{color-scheme:light dark;--bg:#edf2f7;--panel:#fff;--text:#172235;--muted:#64748b;--line:#dbe3ee;--bubble:#fff;--accent:#2563eb;font:16px system-ui,sans-serif}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){color-scheme:dark;--bg:#111827;--panel:#1b2433;--text:#e7edf7;--muted:#a4b1c4;--line:#344054;--bubble:#273449}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#111827;--panel:#1b2433;--text:#e7edf7;--muted:#a4b1c4;--line:#344054;--bubble:#273449}
+:root[data-theme=light]{color-scheme:light}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);min-height:100dvh}button,input,textarea,select{font:inherit}button{cursor:pointer;border:0;border-radius:10px;padding:12px 16px;background:var(--accent);color:#fff}button:disabled{opacity:.5}input,textarea,select{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:10px;padding:12px}small,.muted{color:var(--muted)}.error{color:#e05b60;padding:8px 16px;margin:0}.login{max-width:420px;margin:10vh auto 0;padding:28px;background:var(--panel);border:1px solid var(--line);border-radius:18px;width:calc(100% - 32px)}.login label{display:block;margin:16px 0}.login input,.login button{display:block;width:100%;margin-top:6px}.login h1{margin:0;font-size:24px}
+.app{height:100vh;height:100dvh;max-width:980px;margin:auto;display:flex;flex-direction:column;border-inline:1px solid var(--line);overflow:hidden}
+.top{display:flex;align-items:center;gap:12px;padding:12px 18px;background:var(--panel);border-bottom:1px solid var(--line)}.avatar{width:42px;height:42px;flex:none;background:var(--accent);color:white;border-radius:50%;display:grid;place-items:center;font-weight:700}.heading{flex:1;min-width:0}.heading strong,.heading small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.top select{padding:7px;max-width:110px;font-size:13px}.secondary{background:transparent;color:var(--muted);padding:8px;font-size:13px}
+.history{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:24px clamp(12px,4vw,42px)}.bubble{align-self:flex-start;max-width:min(82%,650px);padding:10px 14px;border-radius:16px 16px 16px 4px;background:var(--bubble);overflow-wrap:anywhere;white-space:pre-wrap}.mine{align-self:flex-end;background:var(--accent);color:white;border-radius:16px 16px 4px 16px}.bubble small{display:block;font-size:11px;text-align:right;margin-top:6px}.mine small{color:#dbeafe}.empty{margin:auto;color:var(--muted);text-align:center}
+.bottom{background:var(--panel);border-top:1px solid var(--line);padding:10px 16px max(10px,env(safe-area-inset-bottom))}.composer{display:flex;align-items:flex-end;gap:8px}.composer textarea{flex:1;min-width:0;resize:vertical;max-height:130px;min-height:46px}.hint{display:block;font-size:12px;margin:7px 0 0}.status{font-size:12px;color:var(--muted)}
+@media(max-width:520px){.top{padding:10px;gap:8px}.avatar{width:34px;height:34px}.top select{max-width:85px}.history{padding:14px 10px}.bottom{padding-inline:10px}.composer button{padding-inline:10px}.hint{display:none}}
+</style></head><body>
 <?php if (isset($_SESSION['account_id'])): ?>
-<p>Аккаунт: <strong><?=esc($_SESSION['login'])?></strong> · <a href="/portal.php">Обновить переписку</a></p>
+<main class="app"><header class="top"><div class="avatar" aria-hidden="true">V</div><div class="heading"><strong>vipv123chat</strong><small>Поддержка · <?=esc($_SESSION['login'])?></small><span class="status" id="status" role="status">Загрузка…</span></div>
+<select id="theme" aria-label="Тема"><option value="auto">Авто</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select>
+<form method="post"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="logout"><button class="secondary">Выйти</button></form></header>
 <?php if ($error !== ''): ?><p class="error" role="alert"><?=esc($error)?></p><?php endif; ?>
-<div class="history">
-<?php if (!$history): ?><p>Напишите нам. Ответ появится здесь.</p><?php endif; ?>
-<?php foreach ($history as $m): ?><div class="bubble <?=((int)$m['user_id']===0?'mine':'')?>"><?=esc((string)$m['msg'])?><small><?=((int)$m['user_id']===0?'Вы':'Поддержка')?> · <?=esc(date('d.m H:i',(int)$m['time']))?></small></div><?php endforeach; ?>
-</div>
-<small>Последние 200 текстовых сообщений. Для получения новых нажмите «Обновить переписку».</small>
-<form method="post"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="send"><textarea name="message" rows="3" maxlength="500" required placeholder="Написать сообщение"></textarea><button>Отправить</button></form>
-<form method="post"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="logout"><button>Выйти</button></form>
+<div class="history" id="history" role="log" aria-label="Переписка">
+<?php if (!$history): ?><p class="empty">Напишите нам. Ответ появится здесь.</p><?php endif; ?>
+<?php foreach ($history as $m): ?><div class="bubble <?=((int)$m['user_id']===0?'mine':'')?>" data-id="<?=(int)$m['id']?>"><span><?=esc((string)$m['msg'])?></span><small><time data-ts="<?=(int)$m['time']?>"><?=esc(gmdate('d.m H:i',(int)$m['time']))?> UTC</time></small></div><?php endforeach; ?>
+</div><footer class="bottom"><form method="post" class="composer" id="composer"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="send"><textarea name="message" id="message" rows="2" maxlength="500" required placeholder="Написать сообщение…" aria-label="Сообщение"><?=esc($error !== '' && isset($message) ? $message : '')?></textarea><button id="send">Отправить</button></form><small class="hint">Enter — отправить · Shift+Enter — новая строка · последние 200 сообщений</small></footer></main>
+<script nonce="<?=esc($nonce)?>">
+(()=>{'use strict';
+const history=document.getElementById('history'), status=document.getElementById('status'), theme=document.getElementById('theme'), input=document.getElementById('message'), form=document.getElementById('composer');
+function setTheme(v){if(v==='auto')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=v;theme.value=v;try{localStorage.setItem('vipv-theme',v)}catch(e){}}
+let pref='auto';try{pref=localStorage.getItem('vipv-theme')||'auto'}catch(e){}setTheme(['auto','light','dark'].includes(pref)?pref:'auto');theme.addEventListener('change',()=>setTheme(theme.value));
+const fmt=new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+function time(ts){return fmt.format(new Date(Number(ts)*1000))}
+history.querySelectorAll('time[data-ts]').forEach(el=>el.textContent=time(el.dataset.ts));history.scrollTop=history.scrollHeight;
+input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!e.ctrlKey&&!e.altKey&&!e.metaKey){e.preventDefault();if(input.value.trim())form.requestSubmit()}});
+let sending=false;form.addEventListener('submit',e=>{if(sending){e.preventDefault();return}if(!input.value.trim()){e.preventDefault();return}sending=true;document.getElementById('send').disabled=true});
+let busy=false,previous=null;
+function render(rows){const signature=JSON.stringify(rows);if(signature===previous)return;previous=signature;const near=history.scrollHeight-history.scrollTop-history.clientHeight<100;const oldTop=history.scrollTop;const frag=document.createDocumentFragment();
+if(!rows.length){const p=document.createElement('p');p.className='empty';p.textContent='Напишите нам. Ответ появится здесь.';frag.append(p)}
+for(const m of rows){const d=document.createElement('div');d.className='bubble'+(Number(m.user_id)===0?' mine':'');d.dataset.id=m.id;const span=document.createElement('span');span.textContent=m.msg;const small=document.createElement('small');small.textContent=time(m.time);d.append(span,small);frag.append(d)}
+history.replaceChildren(frag);history.scrollTop=near?history.scrollHeight:oldTop}
+async function poll(){if(busy||document.hidden||sending)return;busy=true;const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),8000);try{const res=await fetch('/portal.php?history=1',{cache:'no-store',credentials:'same-origin',signal:controller.signal});if(res.status===401){status.textContent='Сессия завершена. Войдите снова.';location.reload();return}if(!res.ok)throw Error('request');const data=await res.json();if(!Array.isArray(data.messages))throw Error('response');render(data.messages);status.textContent='Переписка обновлена'}catch(e){status.textContent='Нет связи. Повторяем…'}finally{clearTimeout(timeout);busy=false}}
+poll();setInterval(poll,4000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
+})();
+</script>
 <?php else: ?>
+<main class="login"><h1>vipv123chat</h1><p>Служба поддержки</p>
 <?php if ($error !== ''): ?><p class="error" role="alert"><?=esc($error)?></p><?php endif; ?>
-<form method="post"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="login"><label>Логин<input name="login" autocomplete="username" required maxlength="64"></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required maxlength="72"></label><button>Войти</button></form>
-<p><small>Доступ не зависит от срока подписки VPN.</small></p>
-<?php endif; ?></main></body></html>
+<form method="post"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="login"><label>Логин<input name="login" autocomplete="username" required maxlength="64"></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required maxlength="72"></label><button>Войти</button></form><p><small>Доступ не зависит от срока подписки VPN.</small></p></main>
+<?php endif; ?></body></html>
