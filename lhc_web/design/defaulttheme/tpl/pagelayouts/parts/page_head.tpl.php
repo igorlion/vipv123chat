@@ -4,7 +4,7 @@ $ReverseOrder = $Result['path'];
 krsort($ReverseOrder);
 foreach ($ReverseOrder as $pathItem) : ?><?php echo htmlspecialchars(htmlspecialchars_decode($pathItem['title'],ENT_QUOTES)).' '?>&laquo;<?php echo ' ';endforeach;?>
 <?php endif; ?>
-<?php echo htmlspecialchars(erLhcoreClassModelChatConfig::fetch('application_name')->current_value)?></title>
+vipv123chat</title>
 <meta http-equiv="content-type" content="text/html; charset=utf-8" />
 <?php include_once(erLhcoreClassDesign::designtpl('pagelayouts/parts/scale.tpl.php'));?>
 <link rel="icon" type="image/png" href="<?php echo erLhcoreClassDesign::design('images/favicon.ico')?>" />
