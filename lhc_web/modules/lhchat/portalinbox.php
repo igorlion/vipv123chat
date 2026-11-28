@@ -108,7 +108,20 @@ body.vipv-inbox-page #menu-rmtoggle{display:none!important}
 .vipv-msg{flex:none;align-self:flex-start;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 14px;background:var(--bs-tertiary-bg);border:1px solid var(--bs-border-color);border-radius:14px}
 .vipv-msg.op{align-self:flex-end;background:var(--bs-primary-bg-subtle)}
 .vipv-image-link{display:block;margin-top:4px}.vipv-image{display:block;max-width:100%;width:auto;max-height:340px;object-fit:contain;border-radius:8px}.vipv-msg small{display:block;text-align:right;opacity:.7}
-@media(max-width:700px){.vipv-inbox{grid-template-columns:1fr}.vipv-clients{max-height:32vh;border-right:0;border-bottom:1px solid var(--bs-border-color)}.vipv-thread{min-height:40vh}}
+#vipv-back-list{display:none}
+@media(max-width:767px){
+body.vipv-inbox-page #page-content-wrapper{width:100%;min-width:0}
+.vipv-inbox{display:flex;flex-direction:column;height:calc(100dvh - 185px);min-height:300px}
+.vipv-clients{flex:1;max-height:none;border:0}
+.vipv-thread{display:none;flex:1;min-height:0}
+.vipv-inbox.mobile-thread .vipv-clients{display:none}
+.vipv-inbox.mobile-thread .vipv-thread{display:flex}
+#vipv-back-list{display:inline-block}
+.vipv-history{padding:10px}
+.vipv-msg{max-width:90%}
+#vipv-composer textarea{font-size:16px}
+#vipv-composer{padding-bottom:max(8px,env(safe-area-inset-bottom))!important}
+}
 </style>
 <div class="d-flex flex-wrap gap-2 align-items-center mb-3"><h1 class="h3 mb-0 me-auto">Обращения клиентов</h1><button type="button" id="vipv-sound" class="btn btn-outline-secondary btn-sm" aria-pressed="false">Звук: выкл.</button><button type="button" id="vipv-desktop-notify" class="btn btn-outline-secondary btn-sm" aria-pressed="false">Уведомления: выкл.</button><a id="vipv-refresh" class="btn btn-outline-secondary btn-sm" href="<?=$e($url.'?client='.$selected.'&q='.rawurlencode($search).'&page='.$page)?>">Обновить</a><small id="vipv-sync-status" class="text-muted" role="status">Автообновление</small></div>
 <?php if($error):?><div class="alert alert-danger"><?=$e($error)?></div><?php endif;?>
@@ -119,7 +132,7 @@ body.vipv-inbox-page #menu-rmtoggle{display:none!important}
 <div class="p-2 d-flex gap-2"><?php if($page>1):?><a href="<?=$e($url.'?q='.rawurlencode($search).'&page='.($page-1))?>">Назад</a><?php endif;?><?php if($hasMore):?><a href="<?=$e($url.'?q='.rawurlencode($search).'&page='.($page+1))?>">Далее</a><?php endif;?></div>
 </div></aside>
 <section class="vipv-thread" id="vipv-thread">
-<?php if($selectedRow):?><header class="p-3 border-bottom d-flex justify-content-between align-items-center gap-2"><div><strong><?=$e($selectedRow['login'])?></strong><div class="small text-muted"><?=((int)$selectedRow['disabled']?'Доступ заблокирован':'Клиент поддержки')?></div></div><a class="btn btn-primary chat-link" href="#/chat-id-<?=(int)$selectedRow['target']?>">Расширенный чат</a></header>
+<?php if($selectedRow):?><header class="p-3 border-bottom d-flex justify-content-between align-items-center gap-2"><div><button type="button" id="vipv-back-list" class="btn btn-sm btn-outline-secondary me-2" aria-label="К списку клиентов">‹</button><strong><?=$e($selectedRow['login'])?></strong><div class="small text-muted"><?=((int)$selectedRow['disabled']?'Доступ заблокирован':'Клиент поддержки')?></div></div><a class="btn btn-primary chat-link" href="#/chat-id-<?=(int)$selectedRow['target']?>">Расширенный чат</a></header>
 <div class="vipv-history" id="vipv-history"><?php if(!$canSeeText):?><p>Для просмотра используйте штатное окно чата.</p><?php endif;?>
 <?php foreach($messages as $msg):?><div class="vipv-msg <?=((int)$msg['user_id']>0?'op':'')?>" data-message-id="<?=(int)$msg['id']?>" data-message-user="<?=(int)$msg['user_id']?>"><?=$renderMessage($msg)?><small><time data-vipv-ts="<?=(int)$msg['time']?>"><?=$e(date('d.m H:i',(int)$msg['time']))?></time></small></div><?php endforeach;?></div>
 <footer class="p-2 border-top" id="vipv-composer">
@@ -154,7 +167,7 @@ const initial=document.getElementById('vipv-history');if(initial)initial.scrollT
 let busy=false,sending=false,uploaded=null,reading=false;
 const acknowledged=new Map();
 async function markRead(){
- if(reading||document.hidden||!document.hasFocus()||!root.isConnected)return;
+ if(reading||document.hidden||!document.hasFocus()||!root.isConnected|| (matchMedia('(max-width:767px)').matches&&!root.classList.contains('mobile-thread')))return;
  const history=root.querySelector('#vipv-history'),client=Number(root.dataset.client);
  if(!history||!client||history.scrollHeight-history.scrollTop-history.clientHeight>100)return;
  let last=0;history.querySelectorAll('[data-message-user="0"]').forEach(el=>{last=Math.max(last,Number(el.dataset.messageId)||0)});
@@ -269,11 +282,13 @@ root.addEventListener('submit',async e=>{
  finally{sending=false;button.disabled=false;input.disabled=false;if(attachment)attachment.disabled=false;refresh()}
 });
 root.addEventListener('click',e=>{
+ if(e.target.closest('#vipv-back-list')){root.classList.remove('mobile-thread');return}
  const link=e.target.closest('a.vipv-client');if(!link||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0)return;
  e.preventDefault();if(busy||sending)return;
  const draft=root.querySelector('#vipv-reply-text'),file=root.querySelector('#vipv-attachment');
  if((draft?.value.trim()||file?.files.length||uploaded)&&!window.confirm('Есть неотправленный ответ. Переключиться и очистить черновик?'))return;
  if(draft)draft.value='';if(file)file.value='';uploaded=null;
+ root.classList.add('mobile-thread');
  refresh(link.href);
 });
 const button=document.getElementById('vipv-refresh');button.addEventListener('click',e=>{e.preventDefault();refresh()});
