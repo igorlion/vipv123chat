@@ -10,6 +10,7 @@ services:
       - '127.0.0.1:8095:80'
     volumes:
       - ./lhc_web:/var/www/html
+      - ./docker/portal-upload.ini:/usr/local/etc/php/conf.d/zz-portal-upload.ini:ro
       - composer-bin:/opt/composer:ro
     depends_on:
       db:
