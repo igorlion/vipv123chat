@@ -14,6 +14,23 @@ $canSeeText=false;$incomingId=0;
 try {
     $canSeeText=(int)erLhcoreClassModelChatConfig::fetch('guardrails_enabled')->current_value!==1 || $currentUser->hasAccessTo('lhchat','see_sensitive_information');
     $db=portalDb();
+    // Acknowledge only messages rendered by the inbox, never future arrivals.
+    // Keep the native message delivery state and notification workflow intact.
+    $db->exec('CREATE TABLE IF NOT EXISTS vipv_inbox_read (account_id BIGINT UNSIGNED NOT NULL, operator_id BIGINT UNSIGNED NOT NULL, last_read_id BIGINT UNSIGNED NOT NULL DEFAULT 0, PRIMARY KEY(account_id,operator_id)) ENGINE=InnoDB');
+    if ($_SERVER['REQUEST_METHOD']==='POST') {
+        header('Content-Type: application/json; charset=UTF-8');
+        if (($_POST['action']??'')!=='read' || !is_string($_SERVER['HTTP_X_CSRFTOKEN']??null) || !$currentUser->validateCSFRToken($_SERVER['HTTP_X_CSRFTOKEN']) || !$canSeeText) {http_response_code(403);echo '{"ok":false}';exit;}
+        $accountId=filter_var($_POST['client']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+        $lastId=filter_var($_POST['last']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+        if (!$accountId||!$lastId) {http_response_code(400);echo '{"ok":false}';exit;}
+        $q=$db->prepare('SELECT m.chat_id FROM lh_msg m JOIN vipv_portal_chats p ON p.chat_id=m.chat_id WHERE p.account_id=? AND m.id=? AND m.user_id=0');
+        $q->execute([$accountId,$lastId]);$chatId=$q->fetchColumn();
+        $chat=$chatId?erLhcoreClassModelChat::fetch((int)$chatId):null;
+        if (!is_object($chat)||!erLhcoreClassChat::hasAccessToRead($chat)) {http_response_code(403);echo '{"ok":false}';exit;}
+        $q=$db->prepare('INSERT INTO vipv_inbox_read(account_id,operator_id,last_read_id) VALUES (?,?,?) ON DUPLICATE KEY UPDATE last_read_id=GREATEST(last_read_id,VALUES(last_read_id))');
+        $q->execute([$accountId,(int)$currentUser->getUserID(),$lastId]);
+        echo '{"ok":true}';exit;
+    }
     // Independent of search, pagination and the selected conversation. Owner-only inbox.
     $incomingId=(int)$db->query('SELECT COALESCE(MAX(m.id),0) FROM lh_msg m JOIN vipv_portal_chats p ON p.chat_id=m.chat_id JOIN lh_chat c ON c.id=p.chat_id WHERE m.user_id=0')->fetchColumn();
     $sql='SELECT a.id,a.login,a.disabled,MAX(c.last_msg_id) latest FROM vipv_portal_accounts a JOIN vipv_portal_chats p ON p.account_id=a.id JOIN lh_chat c ON c.id=p.chat_id WHERE LOCATE(?,a.login)>0 GROUP BY a.id,a.login,a.disabled ORDER BY latest DESC,a.id DESC LIMIT 51 OFFSET '.(($page-1)*50);
@@ -36,7 +53,11 @@ try {
         $placeholders=implode(',',array_fill(0,count($ids),'?'));
         $q=$db->prepare('SELECT id,msg,time,user_id FROM lh_msg WHERE chat_id IN ('.$placeholders.') AND user_id>=0 ORDER BY id DESC LIMIT 1');
         $q->execute($ids);$last=$q->fetch(PDO::FETCH_ASSOC);
-        $account['ids']=$ids;$account['target']=(int)($active??$latest)->id;$account['unread']=$unread;
+        $q=$db->prepare('SELECT COALESCE(MAX(last_read_id),0) FROM vipv_inbox_read WHERE account_id=? AND operator_id=?');
+        $q->execute([$account['id'],(int)$currentUser->getUserID()]);$readId=(int)$q->fetchColumn();
+        $q=$db->prepare('SELECT COUNT(*) FROM lh_msg WHERE chat_id IN ('.$placeholders.') AND user_id=0 AND id>? AND del_st IN (0,1,2)');
+        $q->execute(array_merge($ids,[$readId]));
+        $account['ids']=$ids;$account['target']=(int)($active??$latest)->id;$account['unread']=(int)$q->fetchColumn();
         $account['last']=$last;
         $account['can_reply']=$active !== null && erLhcoreClassChat::hasAccessToWrite($active) && ((int)$active->user_id===0 || (int)$active->user_id===(int)$currentUser->getUserID() || $currentUser->hasAccessTo('lhchat','writeremotechat'));
         $rows[]=$account;
@@ -47,7 +68,7 @@ try {
         $ids=$selectedRow['ids'];$q=$db->prepare('SELECT id,msg,time,user_id,chat_id FROM lh_msg WHERE chat_id IN ('.implode(',',array_fill(0,count($ids),'?')).') AND user_id>=0 ORDER BY id DESC LIMIT 100');
         $q->execute($ids);$messages=array_reverse($q->fetchAll(PDO::FETCH_ASSOC));
     }
-} catch(Throwable $ex) {$error='Не удалось загрузить обращения.';error_log('vipv inbox: '.get_class($ex));}
+} catch(Throwable $ex) {error_log('vipv inbox: '.get_class($ex));if ($_SERVER['REQUEST_METHOD']==='POST'){http_response_code(503);echo '{"ok":false}';exit;}$error='Не удалось загрузить обращения.';}
 $preview=static function($s){return trim(preg_replace('/\[file=[^\]]+\]/',' [Изображение или файл] ',(string)$s));};
 // Reuse native file endpoint so its operator and image verification policies remain effective.
 $renderMessage=static function(array $msg) use($e,$currentUser,$preview): string {
@@ -91,16 +112,16 @@ body.vipv-inbox-page #menu-rmtoggle{display:none!important}
 </style>
 <div class="d-flex justify-content-between align-items-center mb-3"><h1 class="h3 mb-0">Обращения клиентов</h1><button type="button" id="vipv-sound" class="btn btn-outline-secondary btn-sm" aria-pressed="false">Звук: выкл.</button><a id="vipv-refresh" class="btn btn-outline-secondary btn-sm" href="<?=$e($url.'?client='.$selected.'&q='.rawurlencode($search).'&page='.$page)?>">Обновить</a><small id="vipv-sync-status" class="text-muted" role="status">Автообновление</small></div>
 <?php if($error):?><div class="alert alert-danger"><?=$e($error)?></div><?php endif;?>
-<div class="vipv-inbox" id="vipv-inbox" data-client="<?=$selected?>" data-incoming="<?=$incomingId?>">
+<div class="vipv-inbox" id="vipv-inbox" data-client="<?=$selected?>" data-incoming="<?=$incomingId?>" data-token="<?=$e($currentUser->getCSFRToken())?>" data-read-url="<?=$e($url)?>">
 <aside class="vipv-clients"><form method="get" action="<?=$e($url)?>" class="p-2 d-flex gap-1"><input class="form-control form-control-sm" name="q" value="<?=$e($search)?>" placeholder="Найти клиента"><button class="btn btn-sm btn-outline-secondary">Найти</button></form>
-<div id="vipv-client-list"><?php foreach($rows as $row):?><a class="vipv-client <?=((int)$row['id']===$selected?'active':'')?>" href="<?=$e($url.'?client='.$row['id'].'&q='.rawurlencode($search).'&page='.$page)?>"><div class="d-flex justify-content-between"><strong><?=$e($row['login'])?></strong><?php if($row['unread']):?><span class="badge bg-primary">Новые</span><?php endif;?></div><small class="text-muted"><?=$e($canSeeText&&$row['last']?$preview($row['last']['msg']):'Переписка')?></small><?php if($row['last']):?><small class="text-muted"><time data-vipv-ts="<?=(int)$row['last']['time']?>"><?=$e(date('d.m H:i',(int)$row['last']['time']))?></time></small><?php endif;?></a><?php endforeach;?>
+<div id="vipv-client-list"><?php foreach($rows as $row):?><a class="vipv-client <?=((int)$row['id']===$selected?'active':'')?>" href="<?=$e($url.'?client='.$row['id'].'&q='.rawurlencode($search).'&page='.$page)?>"><div class="d-flex justify-content-between"><strong><?=$e($row['login'])?></strong><?php if($row['unread']):?><span class="badge bg-primary" aria-label="Непрочитанные"><?=(int)$row['unread']?></span><?php endif;?></div><small class="text-muted"><?=$e($canSeeText&&$row['last']?$preview($row['last']['msg']):'Переписка')?></small><?php if($row['last']):?><small class="text-muted"><time data-vipv-ts="<?=(int)$row['last']['time']?>"><?=$e(date('d.m H:i',(int)$row['last']['time']))?></time></small><?php endif;?></a><?php endforeach;?>
 <?php if(!$rows):?><p class="text-muted p-3">Обращений нет.</p><?php endif;?>
 <div class="p-2 d-flex gap-2"><?php if($page>1):?><a href="<?=$e($url.'?q='.rawurlencode($search).'&page='.($page-1))?>">Назад</a><?php endif;?><?php if($hasMore):?><a href="<?=$e($url.'?q='.rawurlencode($search).'&page='.($page+1))?>">Далее</a><?php endif;?></div>
 </div></aside>
 <section class="vipv-thread" id="vipv-thread">
 <?php if($selectedRow):?><header class="p-3 border-bottom d-flex justify-content-between align-items-center gap-2"><div><strong><?=$e($selectedRow['login'])?></strong><div class="small text-muted"><?=((int)$selectedRow['disabled']?'Доступ заблокирован':'Клиент поддержки')?></div></div><a class="btn btn-primary chat-link" href="#/chat-id-<?=(int)$selectedRow['target']?>">Открыть чат и ответить</a></header>
 <div class="vipv-history" id="vipv-history"><?php if(!$canSeeText):?><p>Для просмотра используйте штатное окно чата.</p><?php endif;?>
-<?php foreach($messages as $msg):?><div class="vipv-msg <?=((int)$msg['user_id']>0?'op':'')?>"><?=$renderMessage($msg)?><small><time data-vipv-ts="<?=(int)$msg['time']?>"><?=$e(date('d.m H:i',(int)$msg['time']))?></time></small></div><?php endforeach;?></div>
+<?php foreach($messages as $msg):?><div class="vipv-msg <?=((int)$msg['user_id']>0?'op':'')?>" data-message-id="<?=(int)$msg['id']?>" data-message-user="<?=(int)$msg['user_id']?>"><?=$renderMessage($msg)?><small><time data-vipv-ts="<?=(int)$msg['time']?>"><?=$e(date('d.m H:i',(int)$msg['time']))?></time></small></div><?php endforeach;?></div>
 <footer class="p-2 border-top" id="vipv-composer">
 <?php if($selectedRow['can_reply']):?>
 <form id="vipv-reply" data-chat="<?=(int)$selectedRow['target']?>" data-send="<?=$e(erLhcoreClassDesign::baseurl('chat/addmsgadmin').'/'.(int)$selectedRow['target'])?>" data-upload="<?=$e(erLhcoreClassDesign::baseurl('file/uploadfileadmin').'/'.(int)$selectedRow['target'])?>" data-token="<?=$e($currentUser->getCSFRToken())?>">
@@ -130,7 +151,24 @@ const fmt=new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',hour:'2
 function localTimes(scope){scope.querySelectorAll('time[data-vipv-ts]').forEach(el=>{el.textContent=fmt.format(new Date(Number(el.dataset.vipvTs)*1000))})}
 localTimes(root);
 const initial=document.getElementById('vipv-history');if(initial)initial.scrollTop=initial.scrollHeight;
-let busy=false,sending=false,uploaded=null;
+let busy=false,sending=false,uploaded=null,reading=false;
+const acknowledged=new Map();
+async function markRead(){
+ if(reading||document.hidden||!document.hasFocus()||!root.isConnected)return;
+ const history=root.querySelector('#vipv-history'),client=Number(root.dataset.client);
+ if(!history||!client||history.scrollHeight-history.scrollTop-history.clientHeight>100)return;
+ let last=0;history.querySelectorAll('[data-message-user="0"]').forEach(el=>{last=Math.max(last,Number(el.dataset.messageId)||0)});
+ if(!last||last<=(acknowledged.get(client)||0))return;
+ reading=true;
+ try{
+  const res=await fetch(root.dataset.readUrl,{method:'POST',credentials:'same-origin',headers:{'X-CSRFToken':root.dataset.token,'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:new URLSearchParams({action:'read',client:String(client),last:String(last)})});
+  if(!res.ok||!(await res.json()).ok)return;
+  acknowledged.set(client,last);
+  if(Number(root.dataset.client)===client){const badge=root.querySelector('.vipv-client.active .badge');if(badge)badge.remove()}
+ }catch(e){}finally{reading=false}
+}
+root.addEventListener('scroll',e=>{if(e.target.id==='vipv-history')markRead()},true);
+window.addEventListener('focus',()=>{markRead()});
 let latest=Number(root.dataset.incoming)||0,audio=null,soundEnabled=false;
 const sound=document.getElementById('vipv-sound');
 try{soundEnabled=localStorage.getItem('vipv-admin-sound')==='on'}catch(e){}
@@ -168,6 +206,8 @@ async function refresh(destination=null){
    const fresh=current.querySelector('#vipv-history');if(fresh)fresh.scrollTop=(switching||near)?fresh.scrollHeight:top;
   }
   root.dataset.client=incoming.dataset.client;
+  root.dataset.token=incoming.dataset.token;
+  markRead();
   const refreshLink=doc.getElementById('vipv-refresh');
   if(refreshLink)document.getElementById('vipv-refresh').href=refreshLink.href;
   if(destination){const address=new URL(destination,location.href);address.searchParams.delete('fragment');window.history.replaceState(null,'',address.href)}
@@ -210,6 +250,7 @@ root.addEventListener('click',e=>{
  refresh(link.href);
 });
 const button=document.getElementById('vipv-refresh');button.addEventListener('click',e=>{e.preventDefault();refresh()});
+markRead();
 const timer=setInterval(()=>{if(!root.isConnected){clearInterval(timer);return}refresh()},5000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&root.isConnected)refresh()});
 })();
