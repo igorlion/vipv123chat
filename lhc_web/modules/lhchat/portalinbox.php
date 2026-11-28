@@ -36,6 +36,7 @@ try {
         $q->execute($ids);$last=$q->fetch(PDO::FETCH_ASSOC);
         $account['ids']=$ids;$account['target']=(int)($active??$latest)->id;$account['unread']=$unread;
         $account['last']=$last;
+        $account['can_reply']=$active !== null && erLhcoreClassChat::hasAccessToWrite($active) && ((int)$active->user_id===0 || (int)$active->user_id===(int)$currentUser->getUserID() || $currentUser->hasAccessTo('lhchat','writeremotechat'));
         $rows[]=$account;
     }
     if(!$selected && $rows)$selected=(int)$rows[0]['id'];
@@ -98,7 +99,15 @@ body.vipv-inbox-page #menu-rmtoggle{display:none!important}
 <?php if($selectedRow):?><header class="p-3 border-bottom d-flex justify-content-between align-items-center gap-2"><div><strong><?=$e($selectedRow['login'])?></strong><div class="small text-muted"><?=((int)$selectedRow['disabled']?'Доступ заблокирован':'Клиент поддержки')?></div></div><a class="btn btn-primary chat-link" href="#/chat-id-<?=(int)$selectedRow['target']?>">Открыть чат и ответить</a></header>
 <div class="vipv-history" id="vipv-history"><?php if(!$canSeeText):?><p>Для просмотра используйте штатное окно чата.</p><?php endif;?>
 <?php foreach($messages as $msg):?><div class="vipv-msg <?=((int)$msg['user_id']>0?'op':'')?>"><?=$renderMessage($msg)?><small><?=$e(date('d.m H:i',(int)$msg['time']))?></small></div><?php endforeach;?></div>
-<footer class="p-2 border-top text-muted small">Последние 100 сообщений по аккаунту. Отправка — в штатном окне чата.</footer>
+<footer class="p-2 border-top" id="vipv-composer">
+<?php if($selectedRow['can_reply']):?>
+<form id="vipv-reply" data-chat="<?=(int)$selectedRow['target']?>" data-send="<?=$e(erLhcoreClassDesign::baseurl('chat/addmsgadmin').'/'.(int)$selectedRow['target'])?>" data-upload="<?=$e(erLhcoreClassDesign::baseurl('file/uploadfileadmin').'/'.(int)$selectedRow['target'])?>" data-token="<?=$e($currentUser->getCSFRToken())?>">
+<?php if($currentUser->hasAccessTo('lhfile','use_operator')):?><label class="small text-muted d-block mb-2">Скриншот <input type="file" id="vipv-attachment" accept="image/png,image/jpeg" class="form-control form-control-sm"></label><?php endif;?>
+<div class="d-flex gap-2 align-items-end"><textarea id="vipv-reply-text" class="form-control" rows="2" maxlength="4000" placeholder="Написать ответ…" aria-label="Ответ клиенту"></textarea><button type="submit" class="btn btn-primary">Отправить</button></div>
+<div class="small text-muted mt-1" id="vipv-send-status" role="status">Enter — отправить · Shift+Enter — новая строка</div>
+</form>
+<?php else:?><div class="small text-muted">Для ответа откройте штатное окно чата.</div><?php endif;?>
+</footer>
 
 <?php else:?><div class="p-4 text-muted">Выберите клиента.</div><?php endif;?>
 </section></div>
@@ -116,9 +125,9 @@ $Result['content']=$html . <<<'HTML'
 const root=document.getElementById('vipv-inbox'), status=document.getElementById('vipv-sync-status');
 if(!root||!status)return;
 const initial=document.getElementById('vipv-history');if(initial)initial.scrollTop=initial.scrollHeight;
-let busy=false;
+let busy=false,sending=false,uploaded=null;
 async function refresh(){
- if(busy||!root.isConnected)return;
+ if(busy||sending||!root.isConnected)return;
  busy=true;
  try{
   const url=new URL(document.getElementById('vipv-refresh').href,location.href);
@@ -131,12 +140,43 @@ async function refresh(){
    if(!current||!next)throw Error('response');
    if(current.innerHTML===next.innerHTML)continue;
    const old=current.querySelector('#vipv-history'), top=old?old.scrollTop:0, near=!old||old.scrollHeight-old.scrollTop-old.clientHeight<100;
-   current.innerHTML=next.innerHTML;
+   if(id==='vipv-thread'){
+    const composer=current.querySelector('#vipv-composer'), replacement=next.querySelector('#vipv-composer');
+    if(composer&&replacement){const before=composer.querySelector('form'),after=replacement.querySelector('form');if(before&&after&&before.dataset.chat===after.dataset.chat){replacement.replaceWith(composer);}else if(before&&(before.querySelector('textarea').value||before.querySelector('input[type=file]')?.files.length||uploaded)){status.textContent='Диалог изменился — сохраните черновик и обновите страницу';continue;}}
+    current.replaceChildren(...next.childNodes);
+   }else current.innerHTML=next.innerHTML;
    const fresh=current.querySelector('#vipv-history');if(fresh)fresh.scrollTop=near?fresh.scrollHeight:top;
   }
   status.textContent='Обновлено';
  }catch(e){status.textContent='Нет связи — повторяем';}finally{busy=false}
 }
+root.addEventListener('keydown',e=>{if(e.target.id==='vipv-reply-text'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();e.target.form.requestSubmit()}});
+root.addEventListener('paste',e=>{if(e.target.id!=='vipv-reply-text')return;const input=document.getElementById('vipv-attachment');const file=Array.from(e.clipboardData?.files||[]).find(f=>['image/png','image/jpeg'].includes(f.type));if(input&&file&&!sending){try{const dt=new DataTransfer();dt.items.add(file);input.files=dt.files;e.preventDefault()}catch(err){}}});
+root.addEventListener('change',e=>{if(e.target.id==='vipv-attachment')uploaded=null});
+root.addEventListener('submit',async e=>{
+ const form=e.target;if(form.id!=='vipv-reply')return;e.preventDefault();if(sending||busy){return}
+ const input=form.querySelector('textarea'), attachment=form.querySelector('input[type=file]'), file=attachment?.files[0], notice=form.querySelector('#vipv-send-status'), button=form.querySelector('button');
+ let message=input.value.trim();if(!message&&!file)return;
+ if(file&&(!['image/png','image/jpeg'].includes(file.type)||file.size>20*1024*1024)){notice.textContent='PNG/JPEG до 20 МБ';return}
+ sending=true;button.disabled=true;input.disabled=true;if(attachment)attachment.disabled=true;notice.textContent='Отправка…';
+ try{
+  if(file){
+   if(!uploaded||uploaded.file!==file||uploaded.chat!==form.dataset.chat){
+    const payload=new FormData();payload.append('files[]',file,file.type==='image/png'?'screenshot.png':'screenshot.jpg');
+    const res=await fetch(form.dataset.upload,{method:'POST',body:payload,credentials:'same-origin',headers:{'X-CSRFToken':form.dataset.token}});
+    const data=await res.json();
+    if(!res.ok||String(data.error)!=='false'||!/^\[file=\d+_[a-f0-9]{32}(?:_img)?\]$/.test(data.msg||''))throw Error(data.error_msg||'Не удалось загрузить изображение');
+    uploaded={file,chat:form.dataset.chat,token:data.msg};
+   }
+   message+=(message?'\n':'')+uploaded.token;
+  }
+  const res=await fetch(form.dataset.send,{method:'POST',credentials:'same-origin',headers:{'X-CSRFToken':form.dataset.token,'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:new URLSearchParams({msg:message})});
+  const data=await res.json();
+  if(!res.ok||String(data.error)!=='false')throw Error(data.token?'Обновите страницу: сессия устарела.':'Сервер не принял сообщение. Проверьте текст или используйте штатное окно.');
+  input.value='';if(attachment)attachment.value='';uploaded=null;notice.textContent='Отправлено';
+ }catch(err){notice.textContent=err.message||'Ошибка отправки. Проверьте переписку перед повтором.'}
+ finally{sending=false;button.disabled=false;input.disabled=false;if(attachment)attachment.disabled=false;refresh()}
+});
 const button=document.getElementById('vipv-refresh');button.addEventListener('click',e=>{e.preventDefault();refresh()});
 const timer=setInterval(()=>{if(!root.isConnected){clearInterval(timer);return}if(!document.hidden)refresh()},5000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&root.isConnected)refresh()});
