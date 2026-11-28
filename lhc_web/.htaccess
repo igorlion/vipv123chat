@@ -1,3 +1,4 @@
+AddType application/manifest+json .webmanifest
 AddType application/wasm .wasm
 
 <Files ~ "\.(gif|jpe?g?|png|bmp|swf|css|js|svg|otf|eot|ttf|woff|woff2|swf|mp3|ogg|wasm|wav|pdf|ico|txt)$">
@@ -39,7 +40,7 @@ RewriteRule ^(albums|bin|var|lib|cache|doc|settings|pos|modules|extension|transl
 # RewriteRule ^upgrade\.php$ - [L]
 
 # 3. Front controller: site_admin/, chat/, file/, restapi/, mailconv/ ...
-RewriteRule ^portal\.php$ - [L]
+RewriteRule ^(portal\.php|vipv-icon\.php|vipv-client\.webmanifest)$ - [L]
 RewriteRule ^ index.php [L]
 
 DirectoryIndex index.php
