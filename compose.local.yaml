@@ -1,0 +1,40 @@
+name: vipv123chat
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime
+    image: vipv123chat-local:dev
+    ports:
+      - '127.0.0.1:8095:80'
+    volumes:
+      - ./lhc_web:/var/www/html
+      - composer-bin:/opt/composer:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      composer-bin:
+        condition: service_completed_successfully
+  composer-bin:
+    image: composer:2
+    entrypoint: ['/bin/sh', '-c', 'cp /usr/bin/composer /shared/composer']
+    volumes:
+      - composer-bin:/shared
+  db:
+    image: mariadb:10.11
+    environment:
+      MARIADB_DATABASE: vipv123chat
+      MARIADB_USER: vipv123chat
+      MARIADB_PASSWORD: ${LHC_DB_PASSWORD:?Set LHC_DB_PASSWORD}
+      MARIADB_ROOT_PASSWORD: ${LHC_DB_ROOT_PASSWORD:?Set LHC_DB_ROOT_PASSWORD}
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+volumes:
+  db-data:
+  composer-bin:
