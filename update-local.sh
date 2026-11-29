@@ -5,6 +5,7 @@ git pull --ff-only
 compose=(docker compose --env-file .env.local -f compose.local.yaml)
 "${compose[@]}" exec -T web sh -ec '
   php -l portal.php
+  php -l design/defaulttheme/tpl/lhuser/login.tpl.php
   php -l vipv-icon.php
   php -l vipv-reset-admin.php
   php -l lib/vipv/accounts.php
