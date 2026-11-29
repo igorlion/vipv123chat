@@ -59,6 +59,7 @@ try {
         $q->execute(array_merge($ids,[$readId]));
         $account['ids']=$ids;$account['target']=(int)($active??$latest)->id;$account['unread']=(int)$q->fetchColumn();
         $account['last']=$last;$account['open']=$active!==null;
+        $account['can_close']=$active!==null && erLhcoreClassChat::hasAccessToWrite($active) && ((int)$active->user_id===(int)$currentUser->getUserID() || $currentUser->hasAccessTo('lhchat','allowcloseremote'));
         $account['can_reply']=$active !== null && erLhcoreClassChat::hasAccessToWrite($active) && ((int)$active->user_id===0 || (int)$active->user_id===(int)$currentUser->getUserID() || $currentUser->hasAccessTo('lhchat','writeremotechat'));
         $rows[]=$account;
     }
@@ -169,7 +170,7 @@ body.vipv-inbox-page #page-content-wrapper{width:100%;min-width:0}
 <div class="p-2 d-flex gap-2"><?php if($page>1):?><a href="<?=$e($url.'?q='.rawurlencode($search).'&page='.($page-1))?>">Назад</a><?php endif;?><?php if($hasMore):?><a href="<?=$e($url.'?q='.rawurlencode($search).'&page='.($page+1))?>">Далее</a><?php endif;?></div>
 </div></aside>
 <section class="vipv-thread" id="vipv-thread">
-<?php if($selectedRow):?><header class="p-3 border-bottom d-flex justify-content-between align-items-center gap-2"><div class="d-flex align-items-center gap-2"><button type="button" id="vipv-back-list" class="btn btn-sm btn-outline-secondary me-2" aria-label="К списку клиентов">‹</button><span class="vipv-avatar" aria-hidden="true"><?=$e(strtoupper(substr($selectedRow['login'],0,2)))?></span><div><strong><?=$e($selectedRow['login'])?></strong><div class="small text-muted"><?=((int)$selectedRow['disabled']?'Доступ заблокирован':'Клиент поддержки')?></div></div></div></header>
+<?php if($selectedRow):?><header class="p-3 border-bottom d-flex justify-content-between align-items-center gap-2"><div class="d-flex align-items-center gap-2"><button type="button" id="vipv-back-list" class="btn btn-sm btn-outline-secondary me-2" aria-label="К списку клиентов">‹</button><span class="vipv-avatar" aria-hidden="true"><?=$e(strtoupper(substr($selectedRow['login'],0,2)))?></span><div><strong><?=$e($selectedRow['login'])?></strong><div class="small text-muted"><?=((int)$selectedRow['disabled']?'Доступ заблокирован':($selectedRow['open']?'Открытое обращение':'Обращение закрыто'))?></div></div></div><?php if($selectedRow['can_close']):?><button type="button" id="vipv-close-chat" class="btn btn-outline-secondary" data-url="<?=$e(erLhcoreClassDesign::baseurl('chat/closechatadmin').'/'.(int)$selectedRow['target'])?>">Закрыть обращение</button><?php endif;?></header>
 <div class="vipv-history" id="vipv-history"><?php if(!$canSeeText):?><p>Для просмотра используйте штатное окно чата.</p><?php endif;?>
 <?php foreach($messages as $msg):?><div class="vipv-msg <?=((int)$msg['user_id']>0?'op':'')?>" data-message-id="<?=(int)$msg['id']?>" data-message-user="<?=(int)$msg['user_id']?>"><?=$renderMessage($msg)?><small><time data-vipv-ts="<?=(int)$msg['time']?>"><?=$e(date('d.m H:i',(int)$msg['time']))?></time></small></div><?php endforeach;?></div>
 <footer class="p-2 border-top" id="vipv-composer">
@@ -178,7 +179,7 @@ body.vipv-inbox-page #page-content-wrapper{width:100%;min-width:0}
 <div id="vipv-file-name" role="status"></div><div class="d-flex gap-2 align-items-end"><?php if($currentUser->hasAccessTo('lhfile','use_operator')):?><label class="vipv-icon-action vipv-file-action" title="Прикрепить скриншот"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5 11.4 21a6 6 0 0 1-8.5-8.5L14 1.5a4 4 0 0 1 5.7 5.7L8.6 18.3a2 2 0 0 1-2.8-2.8L16 5.3"/></svg><input type="file" id="vipv-attachment" accept="image/png,image/jpeg" aria-label="Прикрепить скриншот"></label><?php endif;?><textarea id="vipv-reply-text" class="form-control" rows="2" maxlength="4000" placeholder="Написать ответ…" aria-label="Ответ клиенту"></textarea><button type="submit" class="btn btn-primary vipv-icon-action" title="Отправить" aria-label="Отправить"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4 20-7Z M22 2 11 13"/></svg></button></div>
 <div class="small text-muted mt-1" id="vipv-send-status" role="status">Enter — отправить · Shift+Enter — новая строка</div>
 </form>
-<?php else:?><div class="small text-muted">Для ответа откройте штатное окно чата.</div><?php endif;?>
+<?php else:?><div class="small text-muted"><?= $selectedRow['open']?'Нет доступа для ответа в этом обращении.':'Обращение закрыто. Новое сообщение клиента откроет новый диалог с сохранением истории.' ?></div><?php endif;?>
 </footer>
 
 <?php else:?><div class="p-4 text-muted">Выберите клиента.</div><?php endif;?>
@@ -331,7 +332,8 @@ root.addEventListener('submit',async e=>{
  }catch(err){notice.textContent=err.message||'Ошибка отправки. Проверьте переписку перед повтором.'}
  finally{sending=false;button.disabled=false;input.disabled=false;if(attachment)attachment.disabled=false;refresh()}
 });
-root.addEventListener('click',e=>{
+root.addEventListener('click',async e=>{
+ const close=e.target.closest('#vipv-close-chat');if(close){if(sending||busy)return;const draft=root.querySelector('#vipv-reply-text'),file=root.querySelector('#vipv-attachment');if(draft?.value.trim()||file?.files.length||uploaded){alert('Сначала отправьте или очистите черновик.');return}if(!confirm('Закрыть текущее обращение? История сохранится.'))return;sending=true;close.disabled=true;try{const res=await fetch(close.dataset.url,{method:'POST',credentials:'same-origin',headers:{'X-CSRFToken':root.dataset.token,'Content-Type':'application/json'},body:'{}'});const data=await res.json();if(!res.ok||String(data.error)!=='false')throw Error(data.result||'Не удалось закрыть обращение.')}catch(err){alert(err.message||'Не удалось подтвердить закрытие.')}finally{sending=false;close.disabled=false;refresh()}return}
  if(e.target.closest('#vipv-back-list')){root.classList.remove('mobile-thread');return}
  const link=e.target.closest('a.vipv-client');if(!link||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0)return;
  e.preventDefault();if(busy||sending)return;
