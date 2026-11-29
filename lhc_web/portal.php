@@ -235,12 +235,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!is_string($_POST['csrf'] ?? null) || !hash_equals($_SESSION['csrf'], $_POST['csrf'])) {
         http_response_code(403); exit('Invalid request');
     }
-    if (($_POST['action'] ?? '') === 'logout') {
+    if (($_POST['action'] ?? '') === 'change-password') {
+        if (!isset($_SESSION['account_id'])) {http_response_code(403);exit;}
+        $db=null;
+        try {
+            $old=is_string($_POST['current_password']??null)?$_POST['current_password']:'';
+            $new=is_string($_POST['new_password']??null)?$_POST['new_password']:'';
+            if ($new!==($_POST['confirm_password']??null)) throw new DomainException('Новые пароли не совпадают.');
+            $hash=portalAccountPassword($new);
+            $db=portalDb();$db->beginTransaction();
+            $q=$db->prepare('SELECT password_hash,disabled,auth_version,failed_attempts,locked_until FROM vipv_portal_accounts WHERE id=? FOR UPDATE');
+            $q->execute([(int)$_SESSION['account_id']]);$row=$q->fetch(PDO::FETCH_ASSOC);
+            if (!$row||(int)$row['disabled']!==0||(int)$row['auth_version']!==(int)$_SESSION['auth_version']) throw new DomainException('Войдите повторно.');
+            if ((int)$row['locked_until']>time()) throw new DomainException('Повторите попытку через несколько минут.');
+            if (strlen($old)>72||!password_verify($old,$row['password_hash'])) {
+                $attempts=(int)$row['locked_until']>0?1:(int)$row['failed_attempts']+1;
+                $q=$db->prepare('UPDATE vipv_portal_accounts SET failed_attempts=?,locked_until=? WHERE id=?');
+                $q->execute([$attempts,$attempts>=5?time()+300:0,(int)$_SESSION['account_id']]);$db->commit();
+                throw new DomainException('Текущий пароль неверен.');
+            }
+            $q=$db->prepare('UPDATE vipv_portal_accounts SET password_hash=?,auth_version=auth_version+1,failed_attempts=0,locked_until=0 WHERE id=?');
+            $q->execute([$hash,(int)$_SESSION['account_id']]);$db->commit();
+            $_SESSION['auth_version']=(int)$row['auth_version']+1;
+            session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));
+            $_SESSION['password_changed']=true;
+            header('Location: /portal.php?settings=1',true,303);exit;
+        } catch(Throwable $ex) {
+            if($db&&$db->inTransaction())$db->rollBack();
+            $error=$ex instanceof DomainException?$ex->getMessage():'Не удалось сменить пароль.';
+            if(!($ex instanceof DomainException))error_log('vipv password change: '.get_class($ex));
+            $_GET['settings']='1';
+        }
+    } elseif (($_POST['action'] ?? '') === 'logout') {
         $_SESSION = [];
         session_regenerate_id(true);
         header('Location: /portal.php', true, 303); exit;
     }
-    if (($_POST['action'] ?? '') === 'send') {
+    elseif (($_POST['action'] ?? '') === 'send') {
         $ajax = ($_SERVER['HTTP_X_PORTAL_REQUEST'] ?? '') === '1';
         if (!isset($_SESSION['account_id'])) { http_response_code(403); exit; }
         $message = is_string($_POST['message'] ?? null) ? trim($_POST['message']) : '';
@@ -340,10 +371,21 @@ if (isset($_SESSION['account_id'])) {
 <script nonce="<?=esc($nonce)?>">
 if(window.isSecureContext&&'serviceWorker' in navigator){navigator.serviceWorker.register('/vipv-client-sw.js',{scope:'/portal.php'}).catch(()=>{})}
 </script>
-<?php if (isset($_SESSION['account_id'])): ?>
+<?php if (isset($_SESSION['account_id']) && isset($_GET['settings'])): ?>
+<main class="login"><h1>Смена пароля</h1>
+<?php if(!empty($_SESSION['password_changed'])): unset($_SESSION['password_changed']); ?><p role="status">Пароль изменён. Остальные сеансы завершены.</p><?php endif;?>
+<?php if($error!==''):?><p class="error" role="alert"><?=esc($error)?></p><?php endif;?>
+<form method="post" action="/portal.php?settings=1">
+<input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="change-password">
+<label>Текущий пароль<input type="password" name="current_password" autocomplete="current-password" required maxlength="72"></label>
+<label>Новый пароль (от 8 символов)<input type="password" name="new_password" autocomplete="new-password" required minlength="8" maxlength="72"></label>
+<label>Повтори новый пароль<input type="password" name="confirm_password" autocomplete="new-password" required minlength="8" maxlength="72"></label>
+<button>Сохранить пароль</button></form>
+<p><a href="/portal.php" style="color:var(--accent)">Вернуться в чат</a></p></main>
+<?php elseif (isset($_SESSION['account_id'])): ?>
 <main class="app"><header class="top"><div class="avatar" aria-hidden="true">V</div><div class="heading"><strong>vipv123chat</strong><small>Поддержка · <?=esc($_SESSION['login'])?></small><span class="status" id="status" role="status">Загрузка…</span></div>
 <button type="button" class="secondary" id="sound" aria-pressed="false">Звук: выкл.</button><select id="theme" aria-label="Тема"><option value="auto">Авто</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select>
-<form method="post"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="logout"><button class="secondary">Выйти</button></form></header>
+<a class="secondary" href="/portal.php?settings=1">Пароль</a><form method="post"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="logout"><button class="secondary">Выйти</button></form></header>
 <?php if ($error !== ''): ?><p class="error" role="alert"><?=esc($error)?></p><?php endif; ?>
 <div class="history" id="history" role="log" aria-label="Переписка">
 <?php if (!$history): ?><p class="empty">Напишите нам. Ответ появится здесь.</p><?php endif; ?>
