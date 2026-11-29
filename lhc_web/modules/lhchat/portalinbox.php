@@ -159,7 +159,7 @@ body.vipv-inbox-page #page-content-wrapper{width:100%;min-width:0}
 .vipv-filters{display:flex;gap:3px;padding:0 10px 8px;border-bottom:1px solid var(--vipv-line)}.vipv-filters button{background:none;border:0;border-bottom:2px solid transparent;padding:8px 6px;font-size:12px;color:var(--vipv-muted);flex:1;white-space:nowrap}.vipv-filters button[aria-pressed=true]{color:var(--vipv-accent);border-color:var(--vipv-accent);font-weight:650}.vipv-client[hidden]{display:none!important}.vipv-client-info>.d-flex>small{min-width:0}.vipv-date{align-self:center;font-size:11px;color:var(--vipv-muted);background:var(--vipv-bg);padding:3px 10px;border-radius:20px;margin:8px 0}.vipv-client.active .vipv-avatar{background:var(--vipv-surface)}.vipv-msg small{opacity:1}.vipv-filter-empty{padding:16px;color:var(--vipv-muted);font-size:13px}
 </style>
 <script>document.addEventListener('change',function(e){if(e.target.id==='vipv-attachment'){const n=document.getElementById('vipv-file-name');if(n)n.textContent=e.target.files[0]?'Вложение: '+e.target.files[0].name:''}});</script>
-<div class="vipv-toolbar d-flex flex-wrap gap-2 align-items-center mb-3"><h1 class="vipv-page-title mb-0 me-auto">Обращения клиентов</h1><button type="button" id="vipv-sound" class="btn btn-outline-secondary btn-sm" aria-pressed="false">Звук: выкл.</button><button type="button" id="vipv-desktop-notify" class="btn btn-outline-secondary btn-sm" aria-pressed="false">Уведомления: выкл.</button><a id="vipv-refresh" class="btn btn-outline-secondary btn-sm" href="<?=$e($url.'?client='.$selected.'&q='.rawurlencode($search).'&page='.$page)?>">Обновить</a><small id="vipv-sync-status" class="text-muted" role="status">Автообновление</small></div>
+<div class="vipv-toolbar d-flex flex-wrap gap-2 align-items-center mb-3"><h1 class="vipv-page-title mb-0 me-auto">Обращения клиентов</h1><button type="button" id="vipv-sound" class="btn btn-outline-secondary btn-sm" aria-pressed="false" title="Звук выключен" aria-label="Звук выключен"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3Zm13 0 5 6m0-6-5 6"/></svg></button><button type="button" id="vipv-desktop-notify" class="btn btn-outline-secondary btn-sm" aria-pressed="false" title="Уведомления выключены" aria-label="Уведомления выключены"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M6 8c0 7-3 7-3 9h14M10 20a2 2 0 0 0 4 0m-4-17a6 6 0 0 1 8 5c0 2 .2 3.5.6 4.6"/></svg></button><a id="vipv-refresh" class="btn btn-outline-secondary btn-sm" href="<?=$e($url.'?client='.$selected.'&q='.rawurlencode($search).'&page='.$page)?>" title="Обновить переписку" aria-label="Обновить переписку"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.5 8a7 7 0 0 1 12-2L20 9M4 15l2.5 3a7 7 0 0 0 12-2"/></svg></a><small id="vipv-sync-status" class="text-muted" role="status">Автообновление</small></div>
 <?php if($error):?><div class="alert alert-danger"><?=$e($error)?></div><?php endif;?>
 <div class="vipv-inbox" id="vipv-inbox" data-client="<?=$selected?>" data-incoming="<?=$incomingId?>" data-token="<?=$e($currentUser->getCSFRToken())?>" data-read-url="<?=$e($url)?>">
 <aside class="vipv-clients"><div class="vipv-list-heading">Диалоги</div><form method="get" action="<?=$e($url)?>" class="p-2 d-flex gap-1"><input class="form-control form-control-sm" name="q" value="<?=$e($search)?>" placeholder="Найти клиента"><button class="btn btn-sm btn-outline-secondary">Найти</button></form>
@@ -195,6 +195,7 @@ $Result['content']=$html . <<<'HTML'
 (function(){
 const root=document.getElementById('vipv-inbox'), status=document.getElementById('vipv-sync-status');
 if(!root||!status)return;
+const actions=document.getElementById('vip-head-actions');if(actions){for(const id of ['vipv-sound','vipv-desktop-notify','vipv-refresh','vipv-sync-status']){const el=document.getElementById(id);if(el)actions.append(el)}}
 const fmt=new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 const clock=new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit'}), dayFmt=new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric'});
 function localTimes(scope){scope.querySelectorAll('time[data-vipv-ts]').forEach(el=>{const d=new Date(Number(el.dataset.vipvTs)*1000);el.textContent=el.closest('.vipv-msg')||d.toDateString()===new Date().toDateString()?clock.format(d):fmt.format(d)});
@@ -230,7 +231,7 @@ window.addEventListener('focus',()=>{markRead()});
 let latest=Number(root.dataset.incoming)||0,audio=null,soundEnabled=false;
 const sound=document.getElementById('vipv-sound');
 try{soundEnabled=localStorage.getItem('vipv-admin-sound')==='on'}catch(e){}
-function labelSound(){sound.textContent=soundEnabled?(audio&&audio.state==='running'?'Звук: вкл.':'Звук: активировать'):'Звук: выкл.';sound.setAttribute('aria-pressed',String(soundEnabled))}
+function labelSound(){const running=audio&&audio.state==='running',label=soundEnabled?(running?'Звук включён':'Нажми для активации звука'):'Звук выключен';sound.innerHTML=soundEnabled?"<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 9v6h4l5 4V5L7 9H3Zm13-2a7 7 0 0 1 0 10m3-13a11 11 0 0 1 0 16\"/></svg>":"<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 9v6h4l5 4V5L7 9H3Zm13 0 5 6m0-6-5 6\"/></svg>";sound.title=label;sound.setAttribute('aria-label',label);sound.setAttribute('aria-pressed',String(soundEnabled));sound.dataset.pending=String(soundEnabled&&!running)}
 function saveSound(){try{localStorage.setItem('vipv-admin-sound',soundEnabled?'on':'off')}catch(e){}}
 async function unlockAudio(){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw Error('unsupported');if(!audio){audio=new AC();audio.addEventListener('statechange',labelSound)}if(audio.state!=='running')await audio.resume();labelSound()}
 function tone(){if(!soundEnabled||!audio||audio.state!=='running')return;try{for(const [offset,hz] of [[0,780],[.18,1040]]){const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+offset;o.type='sine';o.frequency.value=hz;g.gain.setValueAtTime(.10,t);g.gain.exponentialRampToValueAtTime(.001,t+.16);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.17)}}catch(e){}}
@@ -241,7 +242,7 @@ try{notifyEnabled=localStorage.getItem('vipv-admin-notify')==='on'}catch(e){}
 function notifyLabel(){
  const supported='Notification' in window&&window.isSecureContext;
  notifyButton.disabled=!supported;
- notifyButton.textContent=!supported?'Уведомления: недоступны':Notification.permission==='denied'?'Уведомления: запрещены':notifyEnabled&&Notification.permission==='granted'?'Уведомления: вкл.':'Уведомления: выкл.';
+ const label=!supported?'Уведомления недоступны':Notification.permission==='denied'?'Уведомления запрещены':notifyEnabled&&Notification.permission==='granted'?'Уведомления включены':'Уведомления выключены';notifyButton.title=label;notifyButton.setAttribute('aria-label',label);notifyButton.innerHTML=supported&&notifyEnabled&&Notification.permission==='granted'?"<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0\"/></svg>":"<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 3l18 18M6 8c0 7-3 7-3 9h14M10 20a2 2 0 0 0 4 0m-4-17a6 6 0 0 1 8 5c0 2 .2 3.5.6 4.6\"/></svg>";
  notifyButton.setAttribute('aria-pressed',String(supported&&notifyEnabled&&Notification.permission==='granted'));
 }
 function saveNotify(){try{localStorage.setItem('vipv-admin-notify',notifyEnabled?'on':'off')}catch(e){}}
@@ -262,8 +263,8 @@ function desktopNotice(){
  }catch(e){}
 }
 window.addEventListener('focus',()=>{if(currentNotice)currentNotice.close();notifyLabel()});
-sound.addEventListener('click',async()=>{if(soundEnabled&&audio&&audio.state==='running'){soundEnabled=false;saveSound();labelSound();return}soundEnabled=true;saveSound();try{await unlockAudio();tone()}catch(e){sound.textContent='Звук недоступен'}});
-document.addEventListener('pointerdown',e=>{if(root.isConnected&&e.target!==sound&&soundEnabled&&(!audio||audio.state!=='running'))unlockAudio().catch(()=>{})});
+sound.addEventListener('click',async()=>{if(soundEnabled&&audio&&audio.state==='running'){soundEnabled=false;saveSound();labelSound();return}soundEnabled=true;saveSound();try{await unlockAudio();tone()}catch(e){sound.title='Звук недоступен';sound.setAttribute('aria-label',sound.title)}});
+document.addEventListener('pointerdown',e=>{if(root.isConnected&&!sound.contains(e.target)&&soundEnabled&&(!audio||audio.state!=='running'))unlockAudio().catch(()=>{})});
 document.addEventListener('keydown',()=>{if(root.isConnected&&soundEnabled&&(!audio||audio.state!=='running'))unlockAudio().catch(()=>{})});
 async function refresh(destination=null){
  if(busy||sending||!root.isConnected)return;
@@ -296,8 +297,8 @@ async function refresh(destination=null){
   const refreshLink=doc.getElementById('vipv-refresh');
   if(refreshLink)document.getElementById('vipv-refresh').href=refreshLink.href;
   if(destination){const address=new URL(destination,location.href);address.searchParams.delete('fragment');window.history.replaceState(null,'',address.href)}
-  status.textContent='Обновлено';
- }catch(e){status.textContent='Нет связи — повторяем';}finally{busy=false}
+  status.textContent='Обновлено';document.getElementById('vipv-refresh').dataset.error='false';
+ }catch(e){status.textContent='Нет связи — повторяем';document.getElementById('vipv-refresh').dataset.error='true';}finally{busy=false}
 }
 root.addEventListener('keydown',e=>{if(e.target.id==='vipv-reply-text'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();e.target.form.requestSubmit()}});
 root.addEventListener('paste',e=>{if(e.target.id!=='vipv-reply-text')return;const input=document.getElementById('vipv-attachment');const file=Array.from(e.clipboardData?.files||[]).find(f=>['image/png','image/jpeg'].includes(f.type));if(input&&file&&!sending){try{const dt=new DataTransfer();dt.items.add(file);input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));e.preventDefault()}catch(err){}}});
