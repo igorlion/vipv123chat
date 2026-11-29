@@ -60,7 +60,7 @@ try {
 	$file = erLhcoreClassModelChatFile::fetch((int)$Params['user_parameters']['file_id']);
 	$hash = $Params['user_parameters']['hash'];
 
-	if ( is_object($file) && $hash == $file->security_hash ) {
+	if ( is_object($file) && is_string($hash) && hash_equals((string)$file->security_hash,$hash) ) {
 
         $fileData = (array)erLhcoreClassModelChatConfig::fetch('file_configuration')->data;
 
@@ -75,6 +75,27 @@ try {
                 }
             }
 
+            // Portal visitors use portal.php?image=... with their own authenticated session.
+            // Native downloads of portal attachments must always be authorized operator requests.
+            $db = ezcDbInstance::get();
+            $table = $db->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='vipv_portal_chats'");
+            $isPortalFile = false;
+            if ((int)$table->fetchColumn() > 0) {
+                $lookup = $db->prepare('SELECT 1 FROM vipv_portal_chats WHERE chat_id=? LIMIT 1');
+                $lookup->execute([(int)$file->chat_id]);
+                $isPortalFile = (bool)$lookup->fetchColumn();
+            }
+            if ($isPortalFile) {
+                $operator = erLhcoreClassUser::instance();
+                if (!$operator->isLogged() || !$operator->hasAccessTo('lhfile','use_operator') || !is_object($chat) || !erLhcoreClassChat::hasAccessToRead($chat) || (int)$file->tmp!==0) {
+                    http_response_code(403);exit;
+                }
+                header('Cache-Control: no-store');
+                header('Referrer-Policy: no-referrer');
+                // Disable public and visitor-signed access policies for these files only.
+                $fileData['chat_file_policy_v'] = -1;
+                $fileData['chat_file_policy_o'] = 1;
+            }
             $validRequest = false;
 
             if (isset($fileData['chat_file_policy_v']) && $fileData['chat_file_policy_v'] == 2) {
@@ -209,7 +230,7 @@ try {
                 header('Content-Disposition: attachment; filename="'.$file->id.'-'.pathinfo($file->upload_name, PATHINFO_FILENAME).'.'.$file->extension.'"');
                 header('Referrer-Policy: no-referrer');
                 if ($file->chat_id > 0) {
-                    header("Cache-Control: private, max-age=3600");
+                    header($isPortalFile ? "Cache-Control: no-store" : "Cache-Control: private, max-age=3600");
                 } else {
                     header("Cache-Control: public, max-age=86400");
                 }
