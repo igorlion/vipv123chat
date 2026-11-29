@@ -132,8 +132,33 @@ body.vipv-inbox-page #page-content-wrapper{width:100%;min-width:0}
 #vipv-composer textarea{font-size:16px}
 #vipv-composer{padding-bottom:max(8px,env(safe-area-inset-bottom))!important}
 }
+
+.vipv-inbox{height:calc(100dvh - 132px);grid-template-columns:minmax(260px,340px) minmax(0,1fr);border-radius:16px;box-shadow:0 12px 36px #203b6c0a;border-color:var(--vipv-line)}
+.vipv-clients{background:var(--vipv-surface)}
+.vipv-list-heading{padding:18px 16px 8px;font-size:16px;letter-spacing:-.3px}
+.vipv-clients>form{padding:10px 14px!important}
+.vipv-clients>form input{background:var(--vipv-bg);border-color:var(--vipv-line);padding:10px 12px;border-radius:10px}
+.vipv-client{padding:14px 12px;margin:4px 10px;gap:13px}
+.vipv-avatar{border-radius:50%;width:44px;height:44px;flex-basis:44px;background:var(--vipv-selected);color:var(--vipv-accent)}
+.vipv-client:nth-child(4n+2) .vipv-avatar{background:#8b5cf626;color:#8757d8}.vipv-client:nth-child(4n+3) .vipv-avatar{background:#0891b226;color:#0891b2}.vipv-client:nth-child(4n+4) .vipv-avatar{background:#db277726;color:#db2777}
+.vipv-client-info strong{font-size:15px}.vipv-client-info small{line-height:1.6}
+.vipv-thread>header{padding:17px 22px!important;min-height:76px;border-color:var(--vipv-line)!important}
+.vipv-thread>header strong{font-size:17px}
+.vipv-history{background:var(--vipv-surface);padding:24px clamp(14px,3vw,46px);gap:14px}
+.vipv-msg{background:var(--vipv-bg);border:0;border-radius:15px;max-width:min(78%,760px);font-size:15px;line-height:1.5;padding:11px 15px}
+.vipv-msg.op{background:var(--vipv-selected);color:inherit;border-radius:15px}
+.vipv-msg small{font-size:11px;margin-top:5px}
+#vipv-composer{padding:14px 18px!important;border-color:var(--vipv-line)!important}
+#vipv-reply-text{background:var(--vipv-bg);border-color:var(--vipv-line);border-radius:12px;resize:none;min-height:48px;padding:12px 14px;font-size:15px}
+.vipv-icon-action{width:46px;height:46px;flex:0 0 46px;display:grid;place-items:center;border-radius:12px!important;padding:0!important}
+.vipv-file-action{position:relative;cursor:pointer;margin:0;border:1px solid var(--vipv-line);color:var(--vipv-muted)}
+.vipv-file-action:focus-within{outline:2px solid var(--vipv-accent)}
+.vipv-file-action input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+#vipv-file-name{font-size:12px;color:var(--vipv-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#vipv-file-name:empty{display:none}
+@media(max-width:767px){.vipv-inbox{height:calc(100dvh - 180px);min-height:300px}.vipv-msg{max-width:90%}.vipv-history{padding:12px}#vipv-composer{padding:10px!important}#vipv-reply-text{font-size:16px}}
 </style>
-<div class="vipv-toolbar d-flex flex-wrap gap-2 align-items-center mb-3"><h1 class="vipv-page-title mb-0 me-auto">Обращения</h1><button type="button" id="vipv-sound" class="btn btn-outline-secondary btn-sm" aria-pressed="false">Звук: выкл.</button><button type="button" id="vipv-desktop-notify" class="btn btn-outline-secondary btn-sm" aria-pressed="false">Уведомления: выкл.</button><a id="vipv-refresh" class="btn btn-outline-secondary btn-sm" href="<?=$e($url.'?client='.$selected.'&q='.rawurlencode($search).'&page='.$page)?>">Обновить</a><small id="vipv-sync-status" class="text-muted" role="status">Автообновление</small></div>
+<script>document.addEventListener('change',function(e){if(e.target.id==='vipv-attachment'){const n=document.getElementById('vipv-file-name');if(n)n.textContent=e.target.files[0]?'Вложение: '+e.target.files[0].name:''}});</script>
+<div class="vipv-toolbar d-flex flex-wrap gap-2 align-items-center mb-3"><h1 class="vipv-page-title mb-0 me-auto">Обращения клиентов</h1><button type="button" id="vipv-sound" class="btn btn-outline-secondary btn-sm" aria-pressed="false">Звук: выкл.</button><button type="button" id="vipv-desktop-notify" class="btn btn-outline-secondary btn-sm" aria-pressed="false">Уведомления: выкл.</button><a id="vipv-refresh" class="btn btn-outline-secondary btn-sm" href="<?=$e($url.'?client='.$selected.'&q='.rawurlencode($search).'&page='.$page)?>">Обновить</a><small id="vipv-sync-status" class="text-muted" role="status">Автообновление</small></div>
 <?php if($error):?><div class="alert alert-danger"><?=$e($error)?></div><?php endif;?>
 <div class="vipv-inbox" id="vipv-inbox" data-client="<?=$selected?>" data-incoming="<?=$incomingId?>" data-token="<?=$e($currentUser->getCSFRToken())?>" data-read-url="<?=$e($url)?>">
 <aside class="vipv-clients"><div class="vipv-list-heading">Диалоги</div><form method="get" action="<?=$e($url)?>" class="p-2 d-flex gap-1"><input class="form-control form-control-sm" name="q" value="<?=$e($search)?>" placeholder="Найти клиента"><button class="btn btn-sm btn-outline-secondary">Найти</button></form>
@@ -148,8 +173,7 @@ body.vipv-inbox-page #page-content-wrapper{width:100%;min-width:0}
 <footer class="p-2 border-top" id="vipv-composer">
 <?php if($selectedRow['can_reply']):?>
 <form id="vipv-reply" data-chat="<?=(int)$selectedRow['target']?>" data-send="<?=$e(erLhcoreClassDesign::baseurl('chat/addmsgadmin').'/'.(int)$selectedRow['target'])?>" data-upload="<?=$e(erLhcoreClassDesign::baseurl('file/uploadfileadmin').'/'.(int)$selectedRow['target'])?>" data-token="<?=$e($currentUser->getCSFRToken())?>">
-<?php if($currentUser->hasAccessTo('lhfile','use_operator')):?><label class="small text-muted d-block mb-2">Скриншот <input type="file" id="vipv-attachment" accept="image/png,image/jpeg" class="form-control form-control-sm"></label><?php endif;?>
-<div class="d-flex gap-2 align-items-end"><textarea id="vipv-reply-text" class="form-control" rows="2" maxlength="4000" placeholder="Написать ответ…" aria-label="Ответ клиенту"></textarea><button type="submit" class="btn btn-primary">Отправить</button></div>
+<div id="vipv-file-name" role="status"></div><div class="d-flex gap-2 align-items-end"><?php if($currentUser->hasAccessTo('lhfile','use_operator')):?><label class="vipv-icon-action vipv-file-action" title="Прикрепить скриншот"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5 11.4 21a6 6 0 0 1-8.5-8.5L14 1.5a4 4 0 0 1 5.7 5.7L8.6 18.3a2 2 0 0 1-2.8-2.8L16 5.3"/></svg><input type="file" id="vipv-attachment" accept="image/png,image/jpeg" aria-label="Прикрепить скриншот"></label><?php endif;?><textarea id="vipv-reply-text" class="form-control" rows="2" maxlength="4000" placeholder="Написать ответ…" aria-label="Ответ клиенту"></textarea><button type="submit" class="btn btn-primary vipv-icon-action" title="Отправить" aria-label="Отправить"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4 20-7Z M22 2 11 13"/></svg></button></div>
 <div class="small text-muted mt-1" id="vipv-send-status" role="status">Enter — отправить · Shift+Enter — новая строка</div>
 </form>
 <?php else:?><div class="small text-muted">Для ответа откройте штатное окно чата.</div><?php endif;?>
