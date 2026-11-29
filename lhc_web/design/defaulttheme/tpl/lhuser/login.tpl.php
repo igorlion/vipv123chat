@@ -21,7 +21,7 @@
 
 <div class="form-group">
     <label><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('user/login','Username OR E-mail');?></label>
-    <input class="form-control" type="text" name="Username" value="" autocomplete="<?php echo $passkeyLoginAvailable ? 'username webauthn' : 'username'?>" />
+    <input class="form-control" type="text" name="Username" value="<?php echo htmlspecialchars(is_string($_POST['Username'] ?? null) ? substr($_POST['Username'],0,254) : '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" autocomplete="<?php echo $passkeyLoginAvailable ? 'username webauthn' : 'username'?>" />
 </div>
 
 <div class="form-group">
