@@ -8,3 +8,6 @@
 
 # Firebase
 /.idx/
+
+# Local Remnawave credentials; never commit
+/.env.remnawave.local
