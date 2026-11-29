@@ -9,16 +9,16 @@ erLhcoreClassSystem::init();
 ezcBaseInit::setCallback('ezcInitDatabaseInstance','erLhcoreClassLazyDatabaseConfiguration');
 try {
     $user=erLhcoreClassModelUser::fetch(1);
-    if (!$user instanceof erLhcoreClassModelUser) throw new RuntimeException('Administrator ID 1 not found');
+    if (!$user instanceof erLhcoreClassModelUser) throw new RuntimeException('Администратор ID 1 не найден');
     $password=rtrim((string)fgets(STDIN),"\r\n");
-    if(strlen($password)<12||strlen($password)>72||str_contains($password,chr(0)))throw new DomainException('Use a password of 12–72 bytes.');
+    if(strlen($password)<8||strlen($password)>72||str_contains($password,chr(0)))throw new DomainException('Пароль должен содержать от 8 до 72 байт.');
     $user->setPassword($password);
     $user->session_id='';
     erLhcoreClassUser::getSession()->update($user);
     erLhcoreClassModelUserSession::revokeForUser($user->id);
     erLhcoreClassModelForgotPassword::deleteHash($user->id);
-    echo "Administrator password updated: ".$user->username.PHP_EOL;
+    echo "Пароль администратора изменён: ".$user->username.PHP_EOL;
 } catch(Throwable $e) {
-    fwrite(STDERR,($e instanceof DomainException?$e->getMessage():'Recovery failed or partially completed; check login and server logs.').PHP_EOL);
+    fwrite(STDERR,($e instanceof DomainException?$e->getMessage():'Сброс не выполнен или выполнен частично. Проверь вход и журнал сервера.').PHP_EOL);
     exit(1);
 }
