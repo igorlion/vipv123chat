@@ -385,7 +385,7 @@ if(window.isSecureContext&&'serviceWorker' in navigator){navigator.serviceWorker
 <?php elseif (isset($_SESSION['account_id'])): ?>
 <main class="app"><header class="top"><div class="avatar" aria-hidden="true">V</div><div class="heading"><strong>vipv123chat</strong><small>Поддержка · <?=esc($_SESSION['login'])?></small><span class="status" id="status" role="status">Загрузка…</span></div>
 <button type="button" class="secondary" id="sound" aria-pressed="false">Звук: выкл.</button><select id="theme" aria-label="Тема"><option value="auto">Авто</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select>
-<a class="secondary" href="/portal.php?settings=1">Пароль</a><form method="post"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="logout"><button class="secondary">Выйти</button></form></header>
+<a class="secondary" href="/index.php/site_admin/chat/portalinbox" title="Вернуться в рабочее пространство">На главную</a><a class="secondary" href="/portal.php?settings=1">Пароль</a><form method="post"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="logout"><button class="secondary">Выйти</button></form></header>
 <?php if ($error !== ''): ?><p class="error" role="alert"><?=esc($error)?></p><?php endif; ?>
 <div class="history" id="history" role="log" aria-label="Переписка">
 <?php if (!$history): ?><p class="empty">Напишите нам. Ответ появится здесь.</p><?php endif; ?>
@@ -445,5 +445,5 @@ poll();setInterval(poll,4000);document.addEventListener('visibilitychange',()=>{
 <?php else: ?>
 <main class="login"><h1>vipv123chat</h1><p>Служба поддержки</p>
 <?php if ($error !== ''): ?><p class="error" role="alert"><?=esc($error)?></p><?php endif; ?>
-<form method="post"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="login"><label>Логин<input name="login" value="<?=esc($login ?? '')?>" autocomplete="username" required maxlength="64"></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required maxlength="72"></label><button>Войти</button></form><p><small>Доступ не зависит от срока подписки VPN.</small></p><p><a href="/index.php/site_admin/user/login" style="color:var(--accent)">Вход для администратора</a></p></main>
+<form method="post"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="login"><label>Логин<input name="login" value="<?=esc($login ?? '')?>" autocomplete="username" required maxlength="64"></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required maxlength="72"></label><button>Войти</button></form><p><small>Доступ не зависит от срока подписки VPN.</small></p><p><a href="/index.php/site_admin/chat/portalinbox" style="color:var(--accent)">На главную — рабочее пространство</a></p></main>
 <?php endif; ?></body></html>
