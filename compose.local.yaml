@@ -8,6 +8,9 @@ services:
     image: vipv123chat-local:dev
     ports:
       - '127.0.0.1:8095:80'
+    env_file:
+      - path: .env.remnawave.local
+        required: false
     volumes:
       - ./lhc_web:/var/www/html
       - ./docker/portal-upload.ini:/usr/local/etc/php/conf.d/zz-portal-upload.ini:ro
