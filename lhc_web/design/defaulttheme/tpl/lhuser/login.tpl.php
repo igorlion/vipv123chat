@@ -30,7 +30,7 @@
 </div>
 
 <div class="form-group">
-    <label class="mb-1"><input class="input-checkbox me-1" type="checkbox" name="rememberMe" value="1" <?php if(($_POST['rememberMe']??null)==1)echo 'checked';?>>Запомнить меня</label>
+    <label class="mb-1"><input class="input-checkbox me-1" type="checkbox" name="rememberMe" value="1" <?php if(($_POST['rememberMe']??null)==1)echo 'checked';?>>Оставаться в системе</label>
 </div>
 
 <?php include(erLhcoreClassDesign::designtpl('lhuser/oauth_login_multiinclude_tab.tpl.php'));?>
