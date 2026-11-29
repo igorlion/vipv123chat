@@ -11,6 +11,14 @@ if ($UserData->force_logout == 1) {
 }
 
 ?>
+<?php if(in_array($Result['body_class']??'', ['vipv-inbox-page','vipv-accounts-page'],true)): ?>
+<li class="nav-item dropstart">
+<a href="#" class="nav-link dropdown-toggle d-flex align-items-center gap-2" data-bs-toggle="dropdown" role="button" aria-expanded="false" ng-non-bindable><span class="material-icons">account_circle</span><?=htmlspecialchars($UserData->username,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')?></a>
+<div class="dropdown-menu">
+<?php if($currentUser->hasAccessTo('lhuser','selfedit')): ?><a class="dropdown-item" href="<?=erLhcoreClassDesign::baseurl('user/account')?>">Мой аккаунт</a><?php endif;?>
+<a class="dropdown-item csfr-required" href="<?=erLhcoreClassDesign::baseurl('user/logout')?>">Выйти</a>
+</div></li>
+<?php else: ?>
 <li class="nav-item dropstart">
     <a href="#" class="nav-link dropdown-toggle" data-bs-toggle="dropdown" data-bs-toggle="dropdown" role="button" aria-expanded="false" ng-non-bindable><?php echo htmlspecialchars($UserData->name),' ',htmlspecialchars($UserData->surname)?></a>
     <div class="dropdown-menu" style="min-width: 25rem;" role="menu">
@@ -126,4 +134,4 @@ if ($UserData->force_logout == 1) {
 
     </div>
 </li>
-<?php unset($currentUser);unset($UserData);endif; ?>
+<?php endif; unset($currentUser);unset($UserData);endif; ?>
