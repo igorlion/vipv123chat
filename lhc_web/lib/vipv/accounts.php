@@ -33,7 +33,7 @@ function portalDb(): PDO {
     return $pdo;
 }
 function portalAccountPassword(string $password): string {
-    if (strlen($password)<8 || strlen($password)>72 || str_contains($password,chr(0))) throw new DomainException('Пароль должен содержать от 8 до 72 байт.');
+    if (!preg_match('/\\A(?=.*[A-Z])(?=.*[0-9])[A-Za-z0-9]{8,72}\\z/D',$password)) throw new DomainException('Пароль: 8–72 латинских букв и цифр, минимум одна заглавная буква и одна цифра, без спецсимволов.');
     return password_hash($password,PASSWORD_DEFAULT);
 }
 function portalAccountCreate(PDO $db,string $login,string $password): void {
