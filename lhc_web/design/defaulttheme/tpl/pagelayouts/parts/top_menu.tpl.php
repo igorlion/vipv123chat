@@ -1,10 +1,10 @@
-<?php $currentUser = erLhcoreClassUser::instance(); ?>
+<?php $currentUser = erLhcoreClassUser::instance(); $vipvCompact=in_array($Result['body_class']??'', ['vipv-inbox-page','vipv-accounts-page'],true); ?>
 <nav class="navbar navbar-expand-lg border-bottom p-0 ps-1 top-menu-bar-lhc" translate="no">
     <?php include_once(erLhcoreClassDesign::designtpl('pagelayouts/parts/page_head_logo_back_office.tpl.php'));?>
 
     <?php include_once(erLhcoreClassDesign::designtpl('pagelayouts/parts/page_head_side_control.tpl.php'));?>
 
-    <lhc-status hide_quick_notifications="<?php echo (int)erLhcoreClassModelUserSetting::getSetting('hide_quick_notifications',0) == 1 ? 1 : 0?>"></lhc-status>
+    <lhc-status <?php if($vipvCompact):?>style="display:none"<?php endif;?> hide_quick_notifications="<?php echo (int)erLhcoreClassModelUserSetting::getSetting('hide_quick_notifications',0) == 1 ? 1 : 0?>"></lhc-status>
 
     <?php /*
     <div ng-cloak class="version-updated float-start" ng-if="lhc.lhcPendingRefresh == true || lhc.lhcConnectivityProblem == true || lhc.inActive == true">
@@ -38,7 +38,7 @@
     <div class="collapse navbar-collapse" id="navbarNavDropdown">
         <ul class="navbar-nav ms-auto">
 
-            <?php include_once(erLhcoreClassDesign::designtpl('pagelayouts/parts/top_menu_multiinclude.tpl.php'));?>
+            <?php if(!$vipvCompact) include_once(erLhcoreClassDesign::designtpl('pagelayouts/parts/top_menu_multiinclude.tpl.php'));?>
 
             <li class="nav-item d-flex align-items-center px-2">
                 <select id="vipv-admin-theme" class="form-select form-select-sm" aria-label="Тема интерфейса" title="Тема интерфейса" onchange="if(window.vipvAdminTheme)window.vipvAdminTheme.set(this.value)">
@@ -47,11 +47,11 @@
                     <option value="dark">Тёмная</option>
                 </select>
             </li>
-            <browser-notification></browser-notification>
-            <audio-checker></audio-checker>
+            <browser-notification <?php if($vipvCompact):?>style="display:none"<?php endif;?>></browser-notification>
+            <audio-checker <?php if($vipvCompact):?>style="display:none"<?php endif;?>></audio-checker>
 
             <?php if ($currentUser->hasAccessTo('lhchat','use') && $currentUser->hasAccessTo('lhuser','changeonlinestatus'))  : ?>
-                    <li class="list-inline-item nav-item dropstart">
+                    <li class="list-inline-item nav-item dropstart" <?php if($vipvCompact):?>style="display:none"<?php endif;?>>
                         <change-online-status enable_shortcut="true"></change-online-status>
                         <?php /* <a href="#" class="nav-link"><i id="online-offline-user" class="material-icons ng-cloak" ng-click="lhc.changeOnline()" title="<?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('chat/user_settings','Change my status to online/offline');?>" >{{lhc.hideOnline == true ? 'flash_off' : 'flash_on'}}</i></a> */ ?>
                     </li>
