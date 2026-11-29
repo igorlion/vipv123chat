@@ -172,8 +172,15 @@ header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; 
 ini_set('session.use_strict_mode', '1');
 session_name('VIPVPORTAL');
 session_set_cookie_params(['lifetime'=>0,'path'=>'/portal.php','httponly'=>true,'secure'=>!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off','samesite'=>'Strict']);
+ini_set('session.gc_maxlifetime', '2592000');
 session_start();
-if (isset($_SESSION['last_seen']) && time() - $_SESSION['last_seen'] > 43200) {
+function portalSessionCookie(int $expires): void {
+    $params=session_get_cookie_params();
+    setcookie(session_name(),session_id(),['expires'=>$expires,'path'=>$params['path'],'secure'=>$params['secure'],'httponly'=>true,'samesite'=>'Strict']);
+}
+$rememberedLogin=is_string($_COOKIE['VIPVLOGIN']??null)&&preg_match('/^[a-zA-Z0-9_.-]{3,64}$/D',$_COOKIE['VIPVLOGIN'])?$_COOKIE['VIPVLOGIN']:'';
+
+if (isset($_SESSION['last_seen']) && (isset($_SESSION['remember_until']) ? time() >= (int)$_SESSION['remember_until'] : time() - $_SESSION['last_seen'] > 43200)) {
     $_SESSION = [];
     session_regenerate_id(true);
 }
@@ -258,6 +265,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $q->execute([$hash,(int)$_SESSION['account_id']]);$db->commit();
             $_SESSION['auth_version']=(int)$row['auth_version']+1;
             session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));
+            if(isset($_SESSION['remember_until']))portalSessionCookie((int)$_SESSION['remember_until']);
             $_SESSION['password_changed']=true;
             header('Location: /portal.php?settings=1',true,303);exit;
         } catch(Throwable $ex) {
@@ -269,6 +277,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (($_POST['action'] ?? '') === 'logout') {
         $_SESSION = [];
         session_regenerate_id(true);
+        portalSessionCookie(0);
         header('Location: /portal.php', true, 303); exit;
     }
     elseif (($_POST['action'] ?? '') === 'send') {
@@ -330,6 +339,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $db->commit();
             session_regenerate_id(true);
             $_SESSION = ['account_id'=>(int)$row['id'],'login'=>$row['login'],'auth_version'=>(int)$row['auth_version'],'csrf'=>bin2hex(random_bytes(32)),'last_seen'=>time()];
+            $remember=($_POST['remember_me']??'')==='1';
+            if($remember)$_SESSION['remember_until']=time()+2592000;
+            portalSessionCookie($remember?$_SESSION['remember_until']:0);
+            setcookie('VIPVLOGIN',$remember?$row['login']:'',['expires'=>$remember?time()+2592000:time()-3600,'path'=>'/portal.php','secure'=>session_get_cookie_params()['secure'],'httponly'=>true,'samesite'=>'Strict']);
             header('Location: /portal.php', true, 303); exit;
         }
         if ($row && (int)$row['disabled'] === 0 && (int)$row['locked_until'] <= time()) {
@@ -404,6 +417,7 @@ body{background:radial-gradient(ellipse at bottom left,#477ae51a,transparent 55%
 .attachment-name:empty{display:none}
 .login{box-shadow:var(--shadow);border-radius:22px;padding:32px}
 @media(max-width:780px){.app{display:flex;gap:0;padding:0}.top{margin:0;padding:calc(9px + env(safe-area-inset-top)) 10px 9px;gap:6px;flex-wrap:wrap}.top .secondary,.top select{font-size:12px;padding:7px}.heading strong{font-size:17px}.client-rail{display:none}.client-chat{flex:1;border:0;border-radius:0;box-shadow:none}.support-head{padding:10px 14px}.history{padding:14px 12px}.bubble{max-width:88%}.bottom{padding-inline:10px}.icon-action{width:42px;height:46px}}
+.login .remember-choice{display:flex;align-items:center;gap:9px;font-size:14px;cursor:pointer}.login .remember-choice input{width:17px;height:17px;margin:0;accent-color:var(--accent)}
 </style></head><body>
 <script nonce="<?=esc($nonce)?>">
 if(window.isSecureContext&&'serviceWorker' in navigator){navigator.serviceWorker.register('/vipv-client-sw.js',{scope:'/portal.php'}).catch(()=>{})}
@@ -485,5 +499,5 @@ poll();setInterval(poll,4000);document.addEventListener('visibilitychange',()=>{
 <?php else: ?>
 <main class="login"><h1>vipv123chat</h1><p>Служба поддержки</p>
 <?php if ($error !== ''): ?><p class="error" role="alert"><?=esc($error)?></p><?php endif; ?>
-<form method="post"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="login"><label>Логин<input name="login" value="<?=esc($login ?? '')?>" autocomplete="username" required maxlength="64"></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required maxlength="72"></label><button>Войти</button></form><p><small>Доступ не зависит от срока подписки VPN.</small></p><p><a href="/index.php/site_admin/chat/portalinbox" style="color:var(--accent)">На главную — рабочее пространство</a></p></main>
+<form method="post"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="login"><label>Логин<input name="login" value="<?=esc($login ?? $rememberedLogin)?>" autocomplete="username" required maxlength="64"></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required maxlength="72"></label><label class="remember-choice"><input type="checkbox" name="remember_me" value="1" <?=((isset($_POST['remember_me'])&&$_POST['remember_me']==='1')||(!isset($_POST['action'])&&$rememberedLogin!==''))?'checked':''?>> <span>Запомнить меня на 30 дней</span></label><button>Войти</button></form><p><small>Доступ не зависит от срока подписки VPN.</small></p><p><a href="/index.php/site_admin/chat/portalinbox" style="color:var(--accent)">На главную — рабочее пространство</a></p></main>
 <?php endif; ?></body></html>
