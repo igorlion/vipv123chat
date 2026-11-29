@@ -445,5 +445,5 @@ poll();setInterval(poll,4000);document.addEventListener('visibilitychange',()=>{
 <?php else: ?>
 <main class="login"><h1>vipv123chat</h1><p>Служба поддержки</p>
 <?php if ($error !== ''): ?><p class="error" role="alert"><?=esc($error)?></p><?php endif; ?>
-<form method="post"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="login"><label>Логин<input name="login" autocomplete="username" required maxlength="64"></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required maxlength="72"></label><button>Войти</button></form><p><small>Доступ не зависит от срока подписки VPN.</small></p></main>
+<form method="post"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="login"><label>Логин<input name="login" value="<?=esc($login ?? '')?>" autocomplete="username" required maxlength="64"></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required maxlength="72"></label><button>Войти</button></form><p><small>Доступ не зависит от срока подписки VPN.</small></p><p><a href="/index.php/site_admin/user/login" style="color:var(--accent)">Вход для администратора</a></p></main>
 <?php endif; ?></body></html>
