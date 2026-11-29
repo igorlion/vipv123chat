@@ -9,7 +9,7 @@ compose=(docker compose --env-file .env.local -f compose.local.yaml)
   php -l vipv-icon.php
   php -l vipv-reset-admin.php
   php -l lib/vipv/accounts.php
-  php -l modules/lhuser/portalaccounts.php
+  php -l modules/lhuser/portalprofile.php; php -l modules/lhuser/portalaccounts.php
   php -l modules/lhuser/module.php
   php -l modules/lhchat/module.php
   php -l modules/lhchat/portalinbox.php
