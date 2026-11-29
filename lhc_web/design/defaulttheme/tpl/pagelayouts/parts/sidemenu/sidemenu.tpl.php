@@ -1,4 +1,20 @@
 <?php $currentUser = erLhcoreClassUser::instance(); ?>
+<?php if (in_array($Result['body_class']??'', ['vipv-inbox-page','vipv-accounts-page'],true)): ?>
+<div id="sidebar-wrapper" class="vipv-sidebar" translate="no">
+<nav aria-label="Главное меню">
+<div class="vipv-nav-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
+<a class="vipv-nav-link <?=($Result['body_class']==='vipv-inbox-page'?'selected':'')?>" href="<?=erLhcoreClassDesign::baseurl('chat/portalinbox')?>"><span class="material-icons">forum</span>Обращения</a>
+<?php if($currentUser->hasAccessTo('lhuser','createuser')&&$currentUser->hasAccessTo('lhuser','edituser')): ?>
+<a class="vipv-nav-link <?=($Result['body_class']==='vipv-accounts-page'?'selected':'')?>" href="<?=erLhcoreClassDesign::baseurl('user/portalaccounts')?>"><span class="material-icons">group</span>Клиенты</a>
+<?php endif;?>
+<div class="vipv-nav-label">ИНСТРУМЕНТЫ</div>
+<a class="vipv-nav-link" href="/portal.php" target="_blank" rel="noopener"><span class="material-icons">open_in_new</span>Клиентский чат</a>
+<a class="vipv-nav-link" href="<?=erLhcoreClassDesign::baseurl('/')?>"><span class="material-icons">settings</span>Расширенный режим</a>
+</nav>
+<div class="vipv-sidebar-footer"><span class="vipv-brand-dot"></span> Центр поддержки</div>
+<lhc-connection-status></lhc-connection-status>
+</div>
+<?php else: ?>
 <div id="sidebar-wrapper" translate="no">
 	<div class="navbar-light sidebar" role="navigation">
 		<div class="sidebar-nav navbar-collapse">
@@ -35,3 +51,5 @@
     <lhc-connection-status></lhc-connection-status>
 </div>
 
+
+<?php endif; ?>
