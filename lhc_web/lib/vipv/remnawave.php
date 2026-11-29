@@ -10,7 +10,7 @@ function vipvPanelToken(string $key): string {
     return is_string($token)&&preg_match('/\A[!-~]{1,4096}\z/D',$token)?$token:'';
 }
 function vipvPanelGet(array $row,string $path): array {
-    if(!preg_match('~^/api/(?:system/stats|users/by-username/[a-zA-Z0-9_.%\~-]+|users/[0-9]+)$~D', $path))throw new DomainException('Недопустимый метод API.');
+    if(!preg_match('~^/api/(?:system/stats|system/nodes-metrics|nodes|hosts|users/by-username/[a-zA-Z0-9_.%\~-]+|users/[0-9]+)$~D', $path))throw new DomainException('Недопустимый метод API.');
     $origin=vipvPanelOrigin($row['origin']);$host=parse_url($origin,PHP_URL_HOST);$token=vipvPanelToken($row['token_key']);
     if($token==='')throw new DomainException('Токен не настроен на сервере.');
     if(!function_exists('curl_init'))throw new DomainException('PHP cURL недоступен.');
