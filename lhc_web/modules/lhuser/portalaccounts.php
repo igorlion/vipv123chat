@@ -54,7 +54,7 @@ if(isset($db)) {
 $token=$escape($currentUser->getCSFRToken());
 ob_start();
 ?>
-<h1>Клиентские аккаунты</h1>
+<h1 class="vipv-page-title">Клиенты</h1>
 <p class="text-muted">Доступ к поддержке не зависит от срока подписки VPN. Блокировка не удаляет переписку.</p><p class="small text-muted">Пароль: 8–72 латинских букв и цифр, минимум одна заглавная буква и одна цифра, без спецсимволов. Скопируй новый пароль до сохранения: после сохранения посмотреть его невозможно.</p><div id="vipv-password-status" role="status" class="small text-muted mb-2"></div>
 <?php if($error!==''): ?><div class="alert alert-danger"><?=$escape($error)?></div><?php elseif(isset($_GET['saved'])): ?><div class="alert alert-success">Изменения сохранены.</div><?php endif; ?>
 <div class="card mb-3"><div class="card-body"><h2 class="h5">Создать аккаунт</h2>
@@ -100,5 +100,6 @@ document.addEventListener('click',async e=>{
 })();
 </script>
 <?php
+$Result['body_class']='vipv-accounts-page';
 $Result['content']=ob_get_clean();
 $Result['path']=[['url'=>erLhcoreClassDesign::baseurl('user/userlist'),'title'=>'Пользователи'],['title'=>'Клиентские аккаунты']];
