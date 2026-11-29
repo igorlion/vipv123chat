@@ -8,6 +8,7 @@ $e=static fn($s)=>htmlspecialchars((string)$s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')
 $url=erLhcoreClassDesign::baseurl('chat/portalinbox');
 $search=is_string($_GET['q']??null)?substr(trim($_GET['q']),0,64):'';
 $selected=max(0,(int)($_GET['client']??0));
+$filter=is_string($_GET['filter']??null)&&in_array($_GET['filter'],['all','unread','open'],true)?$_GET['filter']:'all';
 $page=max(1,min(10000,(int)($_GET['page']??1)));
 $rows=[];$messages=[];$selectedRow=null;$target=null;$error='';$hasMore=false;
 $canSeeText=false;$incomingId=0;
@@ -33,9 +34,22 @@ try {
     }
     // Independent of search, pagination and the selected conversation. Owner-only inbox.
     $incomingId=(int)$db->query('SELECT COALESCE(MAX(m.id),0) FROM lh_msg m JOIN vipv_portal_chats p ON p.chat_id=m.chat_id JOIN lh_chat c ON c.id=p.chat_id WHERE m.user_id=0')->fetchColumn();
-    $sql='SELECT a.id,a.login,a.disabled,MAX(c.last_msg_id) latest FROM vipv_portal_accounts a JOIN vipv_portal_chats p ON p.account_id=a.id JOIN lh_chat c ON c.id=p.chat_id WHERE LOCATE(?,a.login)>0 GROUP BY a.id,a.login,a.disabled ORDER BY latest DESC,a.id DESC LIMIT 51 OFFSET '.(($page-1)*50);
-    $q=$db->prepare($sql);$q->execute([$search]);$accounts=$q->fetchAll(PDO::FETCH_ASSOC);
-    $hasMore=count($accounts)>50;$accounts=array_slice($accounts,0,50);
+    // Filter candidates before pagination; retain native chat ACL checks below.
+    $predicate='';$args=[$search];
+    if($filter==='open')$predicate=' AND EXISTS (SELECT 1 FROM vipv_portal_chats fp JOIN lh_chat fc ON fc.id=fp.chat_id WHERE fp.account_id=a.id AND fc.status IN (0,1))';
+    if($filter==='unread'){
+        $predicate=' AND EXISTS (SELECT 1 FROM vipv_portal_chats fp JOIN lh_chat fc ON fc.id=fp.chat_id JOIN lh_msg fm ON fm.chat_id=fc.id LEFT JOIN vipv_inbox_read fr ON fr.account_id=a.id AND fr.operator_id=? WHERE fp.account_id=a.id AND fm.user_id=0 AND fm.del_st IN (0,1,2) AND fm.id>COALESCE(fr.last_read_id,0))';
+        $args[]=(int)$currentUser->getUserID();
+    }
+    $sql='SELECT a.id,a.login,a.disabled,MAX(c.last_msg_id) latest FROM vipv_portal_accounts a JOIN vipv_portal_chats p ON p.account_id=a.id JOIN lh_chat c ON c.id=p.chat_id WHERE LOCATE(?,a.login)>0'.$predicate.' GROUP BY a.id,a.login,a.disabled ORDER BY latest DESC,a.id DESC';
+    // Scan in bounded batches; paginate only after permission and status checks.
+    $q=$db->prepare($sql);$q->execute($args);$accounts=$q->fetchAll(PDO::FETCH_ASSOC);
+    // A selected conversation stays visible even when reading it removes it from the unread filter.
+    if($selected&&!in_array($selected,array_map('intval',array_column($accounts,'id')),true)){
+        $q=$db->prepare('SELECT a.id,a.login,a.disabled,MAX(c.last_msg_id) latest FROM vipv_portal_accounts a JOIN vipv_portal_chats p ON p.account_id=a.id JOIN lh_chat c ON c.id=p.chat_id WHERE a.id=? GROUP BY a.id,a.login,a.disabled');
+        $q->execute([$selected]);$extra=$q->fetch(PDO::FETCH_ASSOC);if($extra)$accounts[]=$extra;
+    }
+    $matched=0;$offset=($page-1)*50;$selectedRow=null;
     $chatQuery=$db->prepare('SELECT c.id FROM vipv_portal_chats p JOIN lh_chat c ON c.id=p.chat_id WHERE p.account_id=? ORDER BY c.id DESC');
     foreach($accounts as $account) {
         $chatQuery->execute([$account['id']]);$ids=[];$active=null;$latest=null;$unread=0;
@@ -61,10 +75,12 @@ try {
         $account['last']=$last;$account['open']=$active!==null;
         $account['can_close']=$active!==null && erLhcoreClassChat::hasAccessToWrite($active) && ((int)$active->user_id===(int)$currentUser->getUserID() || $currentUser->hasAccessTo('lhchat','allowcloseremote'));
         $account['can_reply']=$active !== null && erLhcoreClassChat::hasAccessToWrite($active) && ((int)$active->user_id===0 || (int)$active->user_id===(int)$currentUser->getUserID() || $currentUser->hasAccessTo('lhchat','writeremotechat'));
-        $rows[]=$account;
+        if((int)$account['id']===$selected)$selectedRow=$account;
+        $matches=($filter==='all'||($filter==='open'&&$account['open'])||($filter==='unread'&&$account['unread']>0))&&stripos($account['login'],$search)!==false;
+        if($matches){if($matched>=$offset&&count($rows)<50)$rows[]=$account;elseif($matched>=$offset+50)$hasMore=true;$matched++;}
+        if($hasMore&&(!$selected||$selectedRow))break;
     }
-    if(!$selected && $rows)$selected=(int)$rows[0]['id'];
-    foreach($rows as $row)if((int)$row['id']===$selected){$selectedRow=$row;break;}
+    if(!$selected && $rows){$selected=(int)$rows[0]['id'];$selectedRow=$rows[0];}
     if($selectedRow && $canSeeText){
         $ids=$selectedRow['ids'];$q=$db->prepare('SELECT id,msg,time,user_id,chat_id FROM lh_msg WHERE chat_id IN ('.implode(',',array_fill(0,count($ids),'?')).') AND user_id>=0 ORDER BY id DESC LIMIT 100');
         $q->execute($ids);$messages=array_reverse($q->fetchAll(PDO::FETCH_ASSOC));
@@ -162,13 +178,13 @@ body.vipv-inbox-page #page-content-wrapper{width:100%;min-width:0}
 .vipv-thread-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}.vipv-card-link{gap:7px}.vipv-card-link svg{flex:none}@media(max-width:600px){.vipv-card-link span{display:none}.vipv-card-link{padding:8px!important}#vipv-close-chat{font-size:11px;white-space:normal;max-width:105px}.vipv-thread-actions{gap:5px}}
 </style>
 <script>document.addEventListener('change',function(e){if(e.target.id==='vipv-attachment'){const n=document.getElementById('vipv-file-name');if(n)n.textContent=e.target.files[0]?'Вложение: '+e.target.files[0].name:''}});</script>
-<div class="vipv-toolbar d-flex flex-wrap gap-2 align-items-center mb-3"><h1 class="vipv-page-title mb-0 me-auto">Обращения клиентов</h1><button type="button" id="vipv-sound" class="btn btn-outline-secondary btn-sm" aria-pressed="false" title="Звук выключен" aria-label="Звук выключен"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3Zm13 0 5 6m0-6-5 6"/></svg></button><button type="button" id="vipv-desktop-notify" class="btn btn-outline-secondary btn-sm" aria-pressed="false" title="Уведомления выключены" aria-label="Уведомления выключены"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M6 8c0 7-3 7-3 9h14M10 20a2 2 0 0 0 4 0m-4-17a6 6 0 0 1 8 5c0 2 .2 3.5.6 4.6"/></svg></button><a id="vipv-refresh" class="btn btn-outline-secondary btn-sm" href="<?=$e($url.'?client='.$selected.'&q='.rawurlencode($search).'&page='.$page)?>" title="Обновить переписку" aria-label="Обновить переписку"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.5 8a7 7 0 0 1 12-2L20 9M4 15l2.5 3a7 7 0 0 0 12-2"/></svg></a><small id="vipv-sync-status" class="text-muted" role="status">Автообновление</small></div>
+<div class="vipv-toolbar d-flex flex-wrap gap-2 align-items-center mb-3"><h1 class="vipv-page-title mb-0 me-auto">Обращения клиентов</h1><button type="button" id="vipv-sound" class="btn btn-outline-secondary btn-sm" aria-pressed="false" title="Звук выключен" aria-label="Звук выключен"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3Zm13 0 5 6m0-6-5 6"/></svg></button><button type="button" id="vipv-desktop-notify" class="btn btn-outline-secondary btn-sm" aria-pressed="false" title="Уведомления выключены" aria-label="Уведомления выключены"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M6 8c0 7-3 7-3 9h14M10 20a2 2 0 0 0 4 0m-4-17a6 6 0 0 1 8 5c0 2 .2 3.5.6 4.6"/></svg></button><a id="vipv-refresh" class="btn btn-outline-secondary btn-sm" href="<?=$e($url.'?client='.$selected.'&q='.rawurlencode($search).'&page='.$page.'&filter='.$filter)?>" title="Обновить переписку" aria-label="Обновить переписку"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.5 8a7 7 0 0 1 12-2L20 9M4 15l2.5 3a7 7 0 0 0 12-2"/></svg></a><small id="vipv-sync-status" class="text-muted" role="status">Автообновление</small></div>
 <?php if($error):?><div class="alert alert-danger"><?=$e($error)?></div><?php endif;?>
-<div class="vipv-inbox" id="vipv-inbox" data-client="<?=$selected?>" data-incoming="<?=$incomingId?>" data-token="<?=$e($currentUser->getCSFRToken())?>" data-read-url="<?=$e($url)?>">
-<aside class="vipv-clients"><div class="vipv-list-heading">Диалоги</div><form method="get" action="<?=$e($url)?>" class="p-2 d-flex gap-1"><input class="form-control form-control-sm" name="q" value="<?=$e($search)?>" placeholder="Найти клиента"><button class="btn btn-sm btn-outline-secondary">Найти</button></form>
-<div class="vipv-filters" aria-label="Фильтр диалогов"><button type="button" data-filter="all" aria-pressed="true">Все</button><button type="button" data-filter="unread" aria-pressed="false">Непрочитанные</button><button type="button" data-filter="open" aria-pressed="false">Открытые</button></div><div id="vipv-client-list"><?php foreach($rows as $row):?><a class="vipv-client <?=((int)$row['id']===$selected?'active':'')?>" data-unread="<?=(int)$row['unread']?>" data-open="<?=$row['open']?1:0?>" href="<?=$e($url.'?client='.$row['id'].'&q='.rawurlencode($search).'&page='.$page)?>"><span class="vipv-avatar" aria-hidden="true"><?=$e(strtoupper(substr($row['login'],0,2)))?></span><div class="vipv-client-info"><div class="d-flex justify-content-between gap-1"><strong><?=$e($row['login'])?></strong><?php if($row['last']):?><small class="text-muted"><time data-vipv-ts="<?=(int)$row['last']['time']?>"></time></small><?php endif;?></div><div class="d-flex justify-content-between gap-1"><small class="text-muted"><?=$e($canSeeText&&$row['last']?$preview($row['last']['msg']):'Переписка')?></small><?php if($row['unread']):?><span class="badge bg-primary" aria-label="Непрочитанные"><?=(int)$row['unread']?></span><?php endif;?></div></div></a><?php endforeach;?>
-<?php if(!$rows):?><p class="text-muted p-3">Обращений нет.</p><?php endif;?>
-<div class="p-2 d-flex gap-2"><?php if($page>1):?><a href="<?=$e($url.'?q='.rawurlencode($search).'&page='.($page-1))?>">Назад</a><?php endif;?><?php if($hasMore):?><a href="<?=$e($url.'?q='.rawurlencode($search).'&page='.($page+1))?>">Далее</a><?php endif;?></div>
+<div class="vipv-inbox" id="vipv-inbox" data-client="<?=$selected?>" data-filter-mode="<?=$e($filter)?>" data-incoming="<?=$incomingId?>" data-token="<?=$e($currentUser->getCSFRToken())?>" data-read-url="<?=$e($url)?>">
+<aside class="vipv-clients"><div class="vipv-list-heading">Диалоги</div><form method="get" action="<?=$e($url)?>" class="p-2 d-flex gap-1"><input class="form-control form-control-sm" name="q" value="<?=$e($search)?>" placeholder="Найти клиента"><input type="hidden" name="filter" id="vipv-search-filter" value="<?=$e($filter)?>"><button class="btn btn-sm btn-outline-secondary">Найти</button></form>
+<div class="vipv-filters" aria-label="Фильтр диалогов"><button type="button" data-filter="all" aria-pressed="<?=$filter==='all'?'true':'false'?>">Все</button><button type="button" data-filter="unread" aria-pressed="<?=$filter==='unread'?'true':'false'?>">Непрочитанные</button><button type="button" data-filter="open" aria-pressed="<?=$filter==='open'?'true':'false'?>">Открытые</button></div><div id="vipv-client-list"><?php foreach($rows as $row):?><a class="vipv-client <?=((int)$row['id']===$selected?'active':'')?>" data-unread="<?=(int)$row['unread']?>" data-open="<?=$row['open']?1:0?>" href="<?=$e($url.'?client='.$row['id'].'&q='.rawurlencode($search).'&page='.$page.'&filter='.$filter)?>"><span class="vipv-avatar" aria-hidden="true"><?=$e(strtoupper(substr($row['login'],0,2)))?></span><div class="vipv-client-info"><div class="d-flex justify-content-between gap-1"><strong><?=$e($row['login'])?></strong><?php if($row['last']):?><small class="text-muted"><time data-vipv-ts="<?=(int)$row['last']['time']?>"></time></small><?php endif;?></div><div class="d-flex justify-content-between gap-1"><small class="text-muted"><?=$e($canSeeText&&$row['last']?$preview($row['last']['msg']):'Переписка')?></small><?php if($row['unread']):?><span class="badge bg-primary" aria-label="Непрочитанные"><?=(int)$row['unread']?></span><?php endif;?></div></div></a><?php endforeach;?>
+<?php if(!$rows):?><p class="text-muted p-3"><?=$filter==='all'?'Обращений нет.':'Нет подходящих обращений.'?></p><?php endif;?>
+<div class="p-2 d-flex gap-2"><?php if($page>1):?><a href="<?=$e($url.'?q='.rawurlencode($search).'&page='.($page-1).'&filter='.$filter)?>">Назад</a><?php endif;?><?php if($hasMore):?><a href="<?=$e($url.'?q='.rawurlencode($search).'&page='.($page+1).'&filter='.$filter)?>">Далее</a><?php endif;?></div>
 </div></aside>
 <section class="vipv-thread" id="vipv-thread">
 <?php if($selectedRow):?><header class="p-3 border-bottom d-flex justify-content-between align-items-center gap-2"><div class="d-flex align-items-center gap-2"><button type="button" id="vipv-back-list" class="btn btn-sm btn-outline-secondary me-2" aria-label="К списку клиентов">‹</button><span class="vipv-avatar" aria-hidden="true"><?=$e(strtoupper(substr($selectedRow['login'],0,2)))?></span><div><strong><?=$e($selectedRow['login'])?></strong><div class="small text-muted"><?=((int)$selectedRow['disabled']?'Доступ заблокирован':($selectedRow['open']?'Открытое обращение':'Обращение закрыто'))?></div></div></div><div class="vipv-thread-actions"><?php if($currentUser->hasAccessTo('lhuser','createuser')&&$currentUser->hasAccessTo('lhuser','edituser')):?><a class="btn vipv-card-link" href="<?=$e(erLhcoreClassDesign::baseurl('user/portalaccounts').'?account='.(int)$selectedRow['id'])?>" target="_blank" rel="noopener" title="Открыть карточку клиента в новой вкладке" aria-label="Карточка клиента"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M6 16c0-4 6-4 6 0m3-7h3m-3 4h3"/></svg><span>Карточка клиента</span></a><?php endif;?><?php if($selectedRow['can_close']):?><button type="button" id="vipv-close-chat" class="btn btn-outline-secondary" data-url="<?=$e(erLhcoreClassDesign::baseurl('chat/closechatadmin').'/'.(int)$selectedRow['target'])?>">Закрыть обращение</button><?php endif;?></div></header>
@@ -209,9 +225,8 @@ function localTimes(scope){scope.querySelectorAll('time[data-vipv-ts]').forEach(
  h.querySelectorAll('.vipv-date').forEach(x=>x.remove());let last='';
  for(const msg of h.querySelectorAll('[data-message-id]')){const d=new Date(Number(msg.querySelector('time').dataset.vipvTs)*1000),key=d.toDateString();if(key!==last){const tag=h.ownerDocument.createElement('div');tag.className='vipv-date';tag.textContent=key===new Date().toDateString()?'Сегодня':dayFmt.format(d);msg.before(tag);last=key}}
 }
-let filter='all';
-function applyFilter(){let count=0;for(const el of root.querySelectorAll('.vipv-client')){el.hidden=filter==='unread'?Number(el.dataset.unread)===0&&!el.classList.contains('active'):filter==='open'?el.dataset.open!=='1':false;if(!el.hidden)count++}let empty=root.querySelector('.vipv-filter-empty');if(empty)empty.remove();if(!count&&filter!=='all'){empty=document.createElement('div');empty.className='vipv-filter-empty';empty.textContent='На этой странице нет подходящих диалогов.';root.querySelector('#vipv-client-list').append(empty)}root.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.filter===filter)))}
-root.addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(b){filter=b.dataset.filter;applyFilter()}});
+function applyFilter(){const filter=root.dataset.filterMode||'all';root.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.filter===filter)));document.getElementById('vipv-search-filter').value=filter}
+root.addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(!b||busy||sending||b.dataset.filter===root.dataset.filterMode)return;const u=new URL(document.getElementById('vipv-refresh').href,location.href);u.searchParams.set('filter',b.dataset.filter);u.searchParams.set('page','1');refresh(u.href)});
 function pinBottom(h){if(!h)return;h.scrollTop=h.scrollHeight;for(const img of h.querySelectorAll('img'))if(!img.complete)img.addEventListener('load',()=>{if(h.isConnected&&h.dataset.follow==='1')h.scrollTop=h.scrollHeight},{once:true})}
 root.addEventListener('scroll',e=>{if(e.target.id==='vipv-history')e.target.dataset.follow=e.target.scrollHeight-e.target.scrollTop-e.target.clientHeight<100?'1':'0'},true);
 localTimes(root);
@@ -298,7 +313,7 @@ async function refresh(destination=null){
    const fresh=current.querySelector('#vipv-history');if(fresh){fresh.dataset.follow=(switching||near)?'1':'0';if(switching||near)pinBottom(fresh);else fresh.scrollTop=top;}
   }
   root.dataset.client=incoming.dataset.client;
-  root.dataset.token=incoming.dataset.token;applyFilter();
+  root.dataset.token=incoming.dataset.token;root.dataset.filterMode=incoming.dataset.filterMode;applyFilter();
   markRead();
   const refreshLink=doc.getElementById('vipv-refresh');
   if(refreshLink)document.getElementById('vipv-refresh').href=refreshLink.href;
