@@ -58,7 +58,7 @@ try {
         $q=$db->prepare('SELECT COUNT(*) FROM lh_msg WHERE chat_id IN ('.$placeholders.') AND user_id=0 AND id>? AND del_st IN (0,1,2)');
         $q->execute(array_merge($ids,[$readId]));
         $account['ids']=$ids;$account['target']=(int)($active??$latest)->id;$account['unread']=(int)$q->fetchColumn();
-        $account['last']=$last;
+        $account['last']=$last;$account['open']=$active!==null;
         $account['can_reply']=$active !== null && erLhcoreClassChat::hasAccessToWrite($active) && ((int)$active->user_id===0 || (int)$active->user_id===(int)$currentUser->getUserID() || $currentUser->hasAccessTo('lhchat','writeremotechat'));
         $rows[]=$account;
     }
@@ -156,13 +156,14 @@ body.vipv-inbox-page #page-content-wrapper{width:100%;min-width:0}
 .vipv-file-action input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
 #vipv-file-name{font-size:12px;color:var(--vipv-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#vipv-file-name:empty{display:none}
 @media(max-width:767px){.vipv-inbox{height:calc(100dvh - 180px);min-height:300px}.vipv-msg{max-width:90%}.vipv-history{padding:12px}#vipv-composer{padding:10px!important}#vipv-reply-text{font-size:16px}}
+.vipv-filters{display:flex;gap:3px;padding:0 10px 8px;border-bottom:1px solid var(--vipv-line)}.vipv-filters button{background:none;border:0;border-bottom:2px solid transparent;padding:8px 6px;font-size:12px;color:var(--vipv-muted);flex:1;white-space:nowrap}.vipv-filters button[aria-pressed=true]{color:var(--vipv-accent);border-color:var(--vipv-accent);font-weight:650}.vipv-client[hidden]{display:none!important}.vipv-client-info>.d-flex>small{min-width:0}.vipv-date{align-self:center;font-size:11px;color:var(--vipv-muted);background:var(--vipv-bg);padding:3px 10px;border-radius:20px;margin:8px 0}.vipv-client.active .vipv-avatar{background:var(--vipv-surface)}.vipv-msg small{opacity:1}.vipv-filter-empty{padding:16px;color:var(--vipv-muted);font-size:13px}
 </style>
 <script>document.addEventListener('change',function(e){if(e.target.id==='vipv-attachment'){const n=document.getElementById('vipv-file-name');if(n)n.textContent=e.target.files[0]?'Вложение: '+e.target.files[0].name:''}});</script>
 <div class="vipv-toolbar d-flex flex-wrap gap-2 align-items-center mb-3"><h1 class="vipv-page-title mb-0 me-auto">Обращения клиентов</h1><button type="button" id="vipv-sound" class="btn btn-outline-secondary btn-sm" aria-pressed="false">Звук: выкл.</button><button type="button" id="vipv-desktop-notify" class="btn btn-outline-secondary btn-sm" aria-pressed="false">Уведомления: выкл.</button><a id="vipv-refresh" class="btn btn-outline-secondary btn-sm" href="<?=$e($url.'?client='.$selected.'&q='.rawurlencode($search).'&page='.$page)?>">Обновить</a><small id="vipv-sync-status" class="text-muted" role="status">Автообновление</small></div>
 <?php if($error):?><div class="alert alert-danger"><?=$e($error)?></div><?php endif;?>
 <div class="vipv-inbox" id="vipv-inbox" data-client="<?=$selected?>" data-incoming="<?=$incomingId?>" data-token="<?=$e($currentUser->getCSFRToken())?>" data-read-url="<?=$e($url)?>">
 <aside class="vipv-clients"><div class="vipv-list-heading">Диалоги</div><form method="get" action="<?=$e($url)?>" class="p-2 d-flex gap-1"><input class="form-control form-control-sm" name="q" value="<?=$e($search)?>" placeholder="Найти клиента"><button class="btn btn-sm btn-outline-secondary">Найти</button></form>
-<div id="vipv-client-list"><?php foreach($rows as $row):?><a class="vipv-client <?=((int)$row['id']===$selected?'active':'')?>" href="<?=$e($url.'?client='.$row['id'].'&q='.rawurlencode($search).'&page='.$page)?>"><span class="vipv-avatar" aria-hidden="true"><?=$e(strtoupper(substr($row['login'],0,2)))?></span><div class="vipv-client-info"><div class="d-flex justify-content-between gap-1"><strong><?=$e($row['login'])?></strong><?php if($row['unread']):?><span class="badge bg-primary" aria-label="Непрочитанные"><?=(int)$row['unread']?></span><?php endif;?></div><small class="text-muted"><?=$e($canSeeText&&$row['last']?$preview($row['last']['msg']):'Переписка')?></small><?php if($row['last']):?><small class="text-muted"><time data-vipv-ts="<?=(int)$row['last']['time']?>"><?=$e(date('d.m H:i',(int)$row['last']['time']))?></time></small><?php endif;?></div></a><?php endforeach;?>
+<div class="vipv-filters" aria-label="Фильтр диалогов"><button type="button" data-filter="all" aria-pressed="true">Все</button><button type="button" data-filter="unread" aria-pressed="false">Непрочитанные</button><button type="button" data-filter="open" aria-pressed="false">Открытые</button></div><div id="vipv-client-list"><?php foreach($rows as $row):?><a class="vipv-client <?=((int)$row['id']===$selected?'active':'')?>" data-unread="<?=(int)$row['unread']?>" data-open="<?=$row['open']?1:0?>" href="<?=$e($url.'?client='.$row['id'].'&q='.rawurlencode($search).'&page='.$page)?>"><span class="vipv-avatar" aria-hidden="true"><?=$e(strtoupper(substr($row['login'],0,2)))?></span><div class="vipv-client-info"><div class="d-flex justify-content-between gap-1"><strong><?=$e($row['login'])?></strong><?php if($row['last']):?><small class="text-muted"><time data-vipv-ts="<?=(int)$row['last']['time']?>"></time></small><?php endif;?></div><div class="d-flex justify-content-between gap-1"><small class="text-muted"><?=$e($canSeeText&&$row['last']?$preview($row['last']['msg']):'Переписка')?></small><?php if($row['unread']):?><span class="badge bg-primary" aria-label="Непрочитанные"><?=(int)$row['unread']?></span><?php endif;?></div></div></a><?php endforeach;?>
 <?php if(!$rows):?><p class="text-muted p-3">Обращений нет.</p><?php endif;?>
 <div class="p-2 d-flex gap-2"><?php if($page>1):?><a href="<?=$e($url.'?q='.rawurlencode($search).'&page='.($page-1))?>">Назад</a><?php endif;?><?php if($hasMore):?><a href="<?=$e($url.'?q='.rawurlencode($search).'&page='.($page+1))?>">Далее</a><?php endif;?></div>
 </div></aside>
@@ -195,9 +196,19 @@ $Result['content']=$html . <<<'HTML'
 const root=document.getElementById('vipv-inbox'), status=document.getElementById('vipv-sync-status');
 if(!root||!status)return;
 const fmt=new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
-function localTimes(scope){scope.querySelectorAll('time[data-vipv-ts]').forEach(el=>{el.textContent=fmt.format(new Date(Number(el.dataset.vipvTs)*1000))})}
+const clock=new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit'}), dayFmt=new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric'});
+function localTimes(scope){scope.querySelectorAll('time[data-vipv-ts]').forEach(el=>{const d=new Date(Number(el.dataset.vipvTs)*1000);el.textContent=el.closest('.vipv-msg')||d.toDateString()===new Date().toDateString()?clock.format(d):fmt.format(d)});
+ const h=scope.querySelector('#vipv-history');if(!h)return;
+ h.querySelectorAll('.vipv-date').forEach(x=>x.remove());let last='';
+ for(const msg of h.querySelectorAll('[data-message-id]')){const d=new Date(Number(msg.querySelector('time').dataset.vipvTs)*1000),key=d.toDateString();if(key!==last){const tag=h.ownerDocument.createElement('div');tag.className='vipv-date';tag.textContent=key===new Date().toDateString()?'Сегодня':dayFmt.format(d);msg.before(tag);last=key}}
+}
+let filter='all';
+function applyFilter(){let count=0;for(const el of root.querySelectorAll('.vipv-client')){el.hidden=filter==='unread'?Number(el.dataset.unread)===0&&!el.classList.contains('active'):filter==='open'?el.dataset.open!=='1':false;if(!el.hidden)count++}let empty=root.querySelector('.vipv-filter-empty');if(empty)empty.remove();if(!count&&filter!=='all'){empty=document.createElement('div');empty.className='vipv-filter-empty';empty.textContent='На этой странице нет подходящих диалогов.';root.querySelector('#vipv-client-list').append(empty)}root.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.filter===filter)))}
+root.addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(b){filter=b.dataset.filter;applyFilter()}});
+function pinBottom(h){if(!h)return;h.scrollTop=h.scrollHeight;for(const img of h.querySelectorAll('img'))if(!img.complete)img.addEventListener('load',()=>{if(h.isConnected&&h.dataset.follow==='1')h.scrollTop=h.scrollHeight},{once:true})}
+root.addEventListener('scroll',e=>{if(e.target.id==='vipv-history')e.target.dataset.follow=e.target.scrollHeight-e.target.scrollTop-e.target.clientHeight<100?'1':'0'},true);
 localTimes(root);
-const initial=document.getElementById('vipv-history');if(initial)initial.scrollTop=initial.scrollHeight;
+const initial=document.getElementById('vipv-history');if(initial){initial.dataset.follow='1';pinBottom(initial)}
 let busy=false,sending=false,uploaded=null,reading=false;
 const acknowledged=new Map();
 async function markRead(){
@@ -211,7 +222,7 @@ async function markRead(){
   const res=await fetch(root.dataset.readUrl,{method:'POST',credentials:'same-origin',headers:{'X-CSRFToken':root.dataset.token,'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:new URLSearchParams({action:'read',client:String(client),last:String(last)})});
   if(!res.ok||!(await res.json()).ok)return;
   acknowledged.set(client,last);
-  if(Number(root.dataset.client)===client){const badge=root.querySelector('.vipv-client.active .badge');if(badge)badge.remove()}
+  if(Number(root.dataset.client)===client){const badge=root.querySelector('.vipv-client.active .badge');if(badge)badge.remove();const active=root.querySelector('.vipv-client.active');if(active)active.dataset.unread='0';applyFilter()}
  }catch(e){}finally{reading=false}
 }
 root.addEventListener('scroll',e=>{if(e.target.id==='vipv-history')markRead()},true);
@@ -270,17 +281,17 @@ async function refresh(destination=null){
   for(const id of ['vipv-client-list','vipv-thread']){
    const current=document.getElementById(id), next=doc.getElementById(id);
    if(!current||!next)throw Error('response');
-   if(current.innerHTML===next.innerHTML)continue;
+   if(id==='vipv-thread'&&!switching){const oldHistory=current.querySelector('#vipv-history'),newHistory=next.querySelector('#vipv-history');const oldForm=current.querySelector('#vipv-reply'),newForm=next.querySelector('#vipv-reply');if(oldHistory&&newHistory&&oldHistory.innerHTML===newHistory.innerHTML&&oldForm?.dataset.chat===newForm?.dataset.chat&&current.querySelector('header')?.innerHTML===next.querySelector('header')?.innerHTML){if(oldForm&&newForm)oldForm.dataset.token=newForm.dataset.token;continue}}if(current.innerHTML===next.innerHTML)continue;
    const old=current.querySelector('#vipv-history'), top=old?old.scrollTop:0, near=!old||old.scrollHeight-old.scrollTop-old.clientHeight<100;
    if(id==='vipv-thread'){
     const composer=current.querySelector('#vipv-composer'), replacement=next.querySelector('#vipv-composer');
     if(composer&&replacement){const before=composer.querySelector('form'),after=replacement.querySelector('form');if(!switching&&before&&after&&before.dataset.chat===after.dataset.chat){replacement.replaceWith(composer);}else if(before&&(before.querySelector('textarea').value||before.querySelector('input[type=file]')?.files.length||uploaded)){status.textContent='Диалог изменился — сохраните черновик и обновите страницу';continue;}}
     current.replaceChildren(...next.childNodes);
    }else current.innerHTML=next.innerHTML;
-   const fresh=current.querySelector('#vipv-history');if(fresh)fresh.scrollTop=(switching||near)?fresh.scrollHeight:top;
+   const fresh=current.querySelector('#vipv-history');if(fresh){fresh.dataset.follow=(switching||near)?'1':'0';if(switching||near)pinBottom(fresh);else fresh.scrollTop=top;}
   }
   root.dataset.client=incoming.dataset.client;
-  root.dataset.token=incoming.dataset.token;
+  root.dataset.token=incoming.dataset.token;applyFilter();
   markRead();
   const refreshLink=doc.getElementById('vipv-refresh');
   if(refreshLink)document.getElementById('vipv-refresh').href=refreshLink.href;
@@ -289,7 +300,7 @@ async function refresh(destination=null){
  }catch(e){status.textContent='Нет связи — повторяем';}finally{busy=false}
 }
 root.addEventListener('keydown',e=>{if(e.target.id==='vipv-reply-text'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();e.target.form.requestSubmit()}});
-root.addEventListener('paste',e=>{if(e.target.id!=='vipv-reply-text')return;const input=document.getElementById('vipv-attachment');const file=Array.from(e.clipboardData?.files||[]).find(f=>['image/png','image/jpeg'].includes(f.type));if(input&&file&&!sending){try{const dt=new DataTransfer();dt.items.add(file);input.files=dt.files;e.preventDefault()}catch(err){}}});
+root.addEventListener('paste',e=>{if(e.target.id!=='vipv-reply-text')return;const input=document.getElementById('vipv-attachment');const file=Array.from(e.clipboardData?.files||[]).find(f=>['image/png','image/jpeg'].includes(f.type));if(input&&file&&!sending){try{const dt=new DataTransfer();dt.items.add(file);input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));e.preventDefault()}catch(err){}}});
 root.addEventListener('change',e=>{if(e.target.id==='vipv-attachment')uploaded=null});
 root.addEventListener('submit',async e=>{
  const form=e.target;if(form.id!=='vipv-reply')return;e.preventDefault();if(sending||busy){return}
@@ -311,7 +322,7 @@ root.addEventListener('submit',async e=>{
   const res=await fetch(form.dataset.send,{method:'POST',credentials:'same-origin',headers:{'X-CSRFToken':form.dataset.token,'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:new URLSearchParams({msg:message})});
   const data=await res.json();
   if(!res.ok||String(data.error)!=='false')throw Error(data.token?'Обновите страницу: сессия устарела.':'Сервер не принял сообщение. Проверьте текст или используйте штатное окно.');
-  input.value='';if(attachment)attachment.value='';uploaded=null;notice.textContent='Отправлено';
+  input.value='';if(attachment){attachment.value='';attachment.dispatchEvent(new Event('change',{bubbles:true}))}uploaded=null;notice.textContent='Отправлено';
  }catch(err){notice.textContent=err.message||'Ошибка отправки. Проверьте переписку перед повтором.'}
  finally{sending=false;button.disabled=false;input.disabled=false;if(attachment)attachment.disabled=false;refresh()}
 });
@@ -327,6 +338,7 @@ root.addEventListener('click',e=>{
 });
 const button=document.getElementById('vipv-refresh');button.addEventListener('click',e=>{e.preventDefault();refresh()});
 markRead();
+applyFilter();
 const timer=setInterval(()=>{if(!root.isConnected){clearInterval(timer);return}refresh()},5000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&root.isConnected)refresh()});
 })();
