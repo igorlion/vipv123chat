@@ -23,6 +23,32 @@
         })();
         </script>
 		<?php include_once(erLhcoreClassDesign::designtpl('pagelayouts/parts/page_head.tpl.php'));?>
+<?php if(in_array($Result['body_class']??'', ['vipv-inbox-page','vipv-accounts-page'],true)): ?>
+<style>
+body.vipv-inbox-page,body.vipv-accounts-page{--vipv-accent:#366be8;--vipv-bg:#f3f6fb;--vipv-surface:#fff;--vipv-muted:#64748b;--vipv-line:#e2e8f0;--vipv-selected:#e9f0ff;background:var(--vipv-bg);font-family:system-ui,-apple-system,BlinkMacSystemFont,sans-serif}
+html[data-bs-theme=dark] body:is(.vipv-inbox-page,.vipv-accounts-page){--vipv-bg:#161d29;--vipv-surface:#202a39;--vipv-muted:#a4b4c9;--vipv-line:#344154;--vipv-selected:#2c4166}
+body:is(.vipv-inbox-page,.vipv-accounts-page) .top-menu-bar-lhc{background:var(--vipv-surface);min-height:60px;border-color:var(--vipv-line)!important;padding:8px 14px!important}
+body:is(.vipv-inbox-page,.vipv-accounts-page) .back-logo{font-size:17px;letter-spacing:-.4px}
+body:is(.vipv-inbox-page,.vipv-accounts-page) .vipv-sidebar{background:var(--vipv-surface);border-color:var(--vipv-line);display:flex;flex-direction:column;padding:18px 12px;overflow:hidden}
+.vipv-sidebar nav{flex:1}
+.vipv-nav-label{font-size:10px;font-weight:700;letter-spacing:1px;color:var(--vipv-muted);padding:15px 10px 7px}
+.vipv-nav-link{display:flex;align-items:center;gap:12px;padding:11px 12px;margin:3px 0;border-radius:10px;text-decoration:none;font-size:13px;font-weight:600}
+.vipv-nav-link .material-icons{font-size:19px;margin:0;color:var(--vipv-muted)}
+.vipv-nav-link:hover,.vipv-nav-link.selected{background:var(--vipv-selected);color:var(--vipv-accent)!important}
+.vipv-nav-link.selected .material-icons{color:var(--vipv-accent)}
+.vipv-sidebar-footer{font-size:11px;color:var(--vipv-muted);padding:12px 8px}
+.vipv-brand-dot{display:inline-block;width:8px;height:8px;background:var(--vipv-accent);border-radius:50%;margin-right:4px}
+body:is(.vipv-inbox-page,.vipv-accounts-page) #menu-rmtoggle,body:is(.vipv-inbox-page,.vipv-accounts-page) #path-container{display:none!important}
+body:is(.vipv-inbox-page,.vipv-accounts-page) #page-content-wrapper{min-width:0;padding:20px!important;background:var(--vipv-bg);overflow:auto}
+body:is(.vipv-inbox-page,.vipv-accounts-page) #wrapper{min-height:0;flex:1;height:auto}
+body:is(.vipv-inbox-page,.vipv-accounts-page) #middle-column-page{min-width:0}
+body:is(.vipv-inbox-page,.vipv-accounts-page) .vipv-page-title{font-size:24px;font-weight:700;letter-spacing:-.6px;margin:0 0 12px}
+body:is(.vipv-inbox-page,.vipv-accounts-page) .btn{border-radius:8px}
+body.vipv-accounts-page .card{border:1px solid var(--vipv-line);border-radius:14px;background:var(--vipv-surface)}
+body.vipv-accounts-page .table-responsive{background:var(--vipv-surface);border:1px solid var(--vipv-line);border-radius:14px;padding:8px 12px}
+@media(max-width:767px){body:is(.vipv-inbox-page,.vipv-accounts-page) #page-content-wrapper{padding:10px!important}.vipv-sidebar{padding:12px 8px!important}}
+</style>
+<?php endif; ?>
 	</head>
 <body id="admin-body" class="pe-0 h-100 dashboard-height <?php isset($Result['body_class']) ? print $Result['body_class'] : ''?>">
 <lhc-app></lhc-app>
