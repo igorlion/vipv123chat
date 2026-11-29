@@ -6,6 +6,7 @@ compose=(docker compose --env-file .env.local -f compose.local.yaml)
 "${compose[@]}" exec -T web sh -ec '
   php -l portal.php
   php -l vipv-icon.php
+  php -l vipv-reset-admin.php
   php -l lib/vipv/accounts.php
   php -l modules/lhuser/portalaccounts.php
   php -l modules/lhuser/module.php
