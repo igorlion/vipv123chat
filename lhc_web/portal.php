@@ -367,6 +367,43 @@ if (isset($_SESSION['account_id'])) {
 .history{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:24px clamp(12px,4vw,42px)}.history:before{content:'';flex:1 0 0;min-height:0}.bubble{flex:none;align-self:flex-start;max-width:min(82%,650px);padding:10px 14px;border-radius:16px 16px 16px 4px;background:var(--bubble);overflow-wrap:anywhere;white-space:pre-wrap}.mine{align-self:flex-end;background:var(--accent);color:white;border-radius:16px 16px 4px 16px}.bubble img{display:block;max-width:100%;max-height:320px;object-fit:contain;border-radius:8px;margin-top:6px}.attach{display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:8px}.attach input{max-width:100%;font-size:12px;padding:5px}.bubble small{display:block;font-size:11px;text-align:right;margin-top:6px}.mine small{color:#dbeafe}.empty{margin:auto;color:var(--muted);text-align:center}
 .bottom{background:var(--panel);border-top:1px solid var(--line);padding:10px 16px max(10px,env(safe-area-inset-bottom))}.composer{display:flex;align-items:flex-end;gap:8px}.composer textarea{flex:1;min-width:0;resize:vertical;max-height:130px;min-height:46px}.hint{display:block;font-size:12px;margin:7px 0 0}.status{font-size:12px;color:var(--muted)}
 @media(max-width:520px){.top{padding:calc(10px + env(safe-area-inset-top)) 10px 10px;gap:8px;flex-wrap:wrap}.heading{min-width:100px}.avatar{width:34px;height:34px}.top select{max-width:85px}.history{padding:14px 10px}.bottom{padding-inline:10px}.composer button{padding-inline:10px}.hint{display:none}}
+
+:root{--bg:#eef3fc;--panel:#fff;--text:#172139;--muted:#68778f;--line:#e0e7f1;--bubble:#edf0f5;--out:#dce9ff;--accent:#1765ed;--shadow:0 12px 40px #294d8d12;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){--bg:#111827;--panel:#1b2535;--text:#e6edf8;--muted:#a1b0c5;--line:#303d50;--bubble:#29364a;--out:#284779;--shadow:none}}
+:root[data-theme=dark]{--bg:#111827;--panel:#1b2535;--text:#e6edf8;--muted:#a1b0c5;--line:#303d50;--bubble:#29364a;--out:#284779;--shadow:none}
+body{background:radial-gradient(ellipse at bottom left,#477ae51a,transparent 55%),var(--bg)}
+.app{max-width:none;border:0;display:grid;grid-template-columns:260px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:20px;padding:0 24px 24px}
+.top{grid-column:1/-1;margin:0 -24px;padding:calc(12px + env(safe-area-inset-top)) 24px 12px;min-height:72px;box-shadow:0 2px 12px #294d8d08}
+.top .avatar{border-radius:15px;background:var(--accent)}
+.heading strong{font-size:21px;letter-spacing:-.7px}
+.top .secondary,.top select{border:1px solid var(--line);border-radius:9px;color:var(--text);background:var(--panel);padding:9px 12px;text-decoration:none;white-space:nowrap}
+.top form{margin:0}
+.client-rail{min-width:0;align-self:start;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;box-shadow:var(--shadow)}
+.client-profile,.support-head{display:flex;align-items:center;gap:12px}
+.client-profile strong,.client-profile small,.support-head strong,.support-head small{display:block}
+.client-profile .avatar,.support-head .avatar{background:var(--out);color:var(--text);border-radius:50%}
+.client-profile{padding-bottom:16px;border-bottom:1px solid var(--line)}
+.rail-link{margin:14px 0;background:var(--out);padding:13px;border-radius:11px;display:block;font-weight:650;color:var(--text);text-decoration:none}
+.support-note{padding:20px 12px;text-align:center;border:1px solid var(--line);border-radius:14px}
+.support-note .avatar{margin:0 auto 12px;background:var(--out);color:var(--accent)}
+.support-note p{font-size:13px;color:var(--muted);margin:8px 0 0}
+.client-chat{min-width:0;min-height:0;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:18px;background:var(--panel);overflow:hidden;box-shadow:var(--shadow)}
+.support-head{padding:16px 22px;border-bottom:1px solid var(--line)}
+.support-head strong{font-size:17px}
+.history{background:var(--panel);padding:24px clamp(14px,3vw,46px);gap:13px}
+.bubble{max-width:min(78%,760px);background:var(--bubble);border-radius:15px;padding:10px 15px}
+.mine{background:var(--out);color:var(--text);border-radius:15px}
+.mine small{color:var(--muted)}
+.bottom{padding:14px 18px max(14px,env(safe-area-inset-bottom))}
+.composer textarea{background:var(--bg);resize:none;min-height:48px;padding:12px 14px;border-radius:12px}
+.icon-action{width:46px;height:46px;flex:none;display:grid;place-items:center;border-radius:12px;padding:0}
+.attach.icon-action{position:relative;margin:0;border:1px solid var(--line);background:var(--panel);color:var(--muted);cursor:pointer}
+.attach.icon-action:focus-within{outline:2px solid var(--accent)}
+.attach.icon-action input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.attachment-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px;margin:0 0 6px}
+.attachment-name:empty{display:none}
+.login{box-shadow:var(--shadow);border-radius:22px;padding:32px}
+@media(max-width:780px){.app{display:flex;gap:0;padding:0}.top{margin:0;padding:calc(9px + env(safe-area-inset-top)) 10px 9px;gap:6px;flex-wrap:wrap}.top .secondary,.top select{font-size:12px;padding:7px}.heading strong{font-size:17px}.client-rail{display:none}.client-chat{flex:1;border:0;border-radius:0;box-shadow:none}.support-head{padding:10px 14px}.history{padding:14px 12px}.bubble{max-width:88%}.bottom{padding-inline:10px}.icon-action{width:42px;height:46px}}
 </style></head><body>
 <script nonce="<?=esc($nonce)?>">
 if(window.isSecureContext&&'serviceWorker' in navigator){navigator.serviceWorker.register('/vipv-client-sw.js',{scope:'/portal.php'}).catch(()=>{})}
@@ -383,14 +420,14 @@ if(window.isSecureContext&&'serviceWorker' in navigator){navigator.serviceWorker
 <button>Сохранить пароль</button></form>
 <p><a href="/portal.php" style="color:var(--accent)">Вернуться в чат</a></p></main>
 <?php elseif (isset($_SESSION['account_id'])): ?>
-<main class="app"><header class="top"><div class="avatar" aria-hidden="true">V</div><div class="heading"><strong>vipv123chat</strong><small>Поддержка · <?=esc($_SESSION['login'])?></small><span class="status" id="status" role="status">Загрузка…</span></div>
+<main class="app"><header class="top"><div class="avatar" aria-hidden="true">•••</div><div class="heading"><strong>vipv123chat</strong><small>Поддержка · <?=esc($_SESSION['login'])?></small><span class="status" id="status" role="status">Загрузка…</span></div>
 <button type="button" class="secondary" id="sound" aria-pressed="false">Звук: выкл.</button><select id="theme" aria-label="Тема"><option value="auto">Авто</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select>
 <a class="secondary" href="/index.php/site_admin/chat/portalinbox" title="Вернуться в рабочее пространство">На главную</a><a class="secondary" href="/portal.php?settings=1">Пароль</a><form method="post"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="logout"><button class="secondary">Выйти</button></form></header>
 <?php if ($error !== ''): ?><p class="error" role="alert"><?=esc($error)?></p><?php endif; ?>
-<div class="history" id="history" role="log" aria-label="Переписка">
+<aside class="client-rail"><div class="client-profile"><div class="avatar" aria-hidden="true"><?=esc(strtoupper(substr($_SESSION['login'],0,1)))?></div><div><strong>Мой аккаунт</strong><small><?=esc($_SESSION['login'])?></small></div></div><a class="rail-link" href="/portal.php" aria-current="page">Поддержка</a><div class="support-note"><div class="avatar" aria-hidden="true">П</div><strong>Поддержка клиентов</strong><p>Поможем с настройкой, подключением и вопросами по сервису.</p></div></aside><section class="client-chat"><header class="support-head"><div class="avatar" aria-hidden="true">П</div><div><strong>Поддержка</strong><small>Служба помощи</small></div></header><div class="history" id="history" role="log" aria-label="Переписка">
 <?php if (!$history): ?><p class="empty">Напишите нам. Ответ появится здесь.</p><?php endif; ?>
 <?php foreach ($history as $m): ?><div class="bubble <?=((int)$m['user_id']===0?'mine':'')?>" data-id="<?=(int)$m['id']?>"><span><?=esc((string)$m['msg'])?></span><?php if ($m['image']): ?><a href="/portal.php?image=<?=(int)$m['image']?>" target="_blank" rel="noopener"><img src="/portal.php?image=<?=(int)$m['image']?>" alt="Скриншот" loading="lazy"></a><?php endif; ?><small><time data-ts="<?=(int)$m['time']?>"><?=esc(gmdate('d.m H:i',(int)$m['time']))?> UTC</time></small></div><?php endforeach; ?>
-</div><footer class="bottom"><form method="post" enctype="multipart/form-data" id="composer"><label class="attach">Скриншот (до 20 МБ) <input type="file" name="screenshot" id="screenshot" accept="image/png,image/jpeg"></label><div class="composer"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="send"><textarea name="message" id="message" rows="2" maxlength="500" placeholder="Написать сообщение…" aria-label="Сообщение"><?=esc($error !== '' && isset($message) ? $message : '')?></textarea><button id="send">Отправить</button></div></form><small class="hint">Enter — отправить · Shift+Enter — новая строка · последние 200 сообщений</small></footer></main>
+</div><footer class="bottom"><form method="post" enctype="multipart/form-data" id="composer"><span id="attachment-name" class="attachment-name" role="status"></span><div class="composer"><label class="attach icon-action" title="Прикрепить скриншот (до 20 МБ)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5 11.4 21a6 6 0 0 1-8.5-8.5L14 1.5a4 4 0 0 1 5.7 5.7L8.6 18.3a2 2 0 0 1-2.8-2.8L16 5.3"/></svg><input type="file" name="screenshot" id="screenshot" accept="image/png,image/jpeg" aria-label="Прикрепить скриншот"></label><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="send"><textarea name="message" id="message" rows="2" maxlength="500" placeholder="Написать сообщение…" aria-label="Сообщение"><?=esc($error !== '' && isset($message) ? $message : '')?></textarea><button id="send" class="icon-action" aria-label="Отправить" title="Отправить"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4 20-7Z M22 2 11 13"/></svg></button></div></form><small class="hint">Enter — отправить · Shift+Enter — новая строка · последние 200 сообщений</small></footer></section></main>
 <script nonce="<?=esc($nonce)?>">
 (()=>{'use strict';
 const history=document.getElementById('history'), status=document.getElementById('status'), theme=document.getElementById('theme'), input=document.getElementById('message'), form=document.getElementById('composer');
@@ -414,12 +451,15 @@ form.addEventListener('submit',async e=>{
         if(res.status===403||res.status===401)throw Error('Сессия завершена. Скопируйте текст и войдите снова.');
         const data=await res.json();
         if(!res.ok||data.ok!==true)throw Error(data.error||'Не удалось отправить сообщение.');
-        input.value='';attachment.value='';
+        input.value='';attachment.value='';showAttachment();
     }catch(e){failure=e.message||'Не удалось подтвердить отправку. Проверьте переписку перед повтором.';}
     finally{sending=false;button.disabled=false;input.disabled=false;attachment.disabled=false;await poll();if(failure){status.textContent=failure;window.alert(failure)}}
 });
 const attachment=document.getElementById('screenshot');
-function useImage(files){const file=Array.from(files).find(f=>['image/png','image/jpeg'].includes(f.type));if(!file)return false;try{const dt=new DataTransfer();dt.items.add(file);attachment.files=dt.files;return true}catch(e){return false}}
+const attachmentName=document.getElementById('attachment-name');
+function showAttachment(){attachmentName.textContent=attachment.files[0]?'Вложение: '+attachment.files[0].name:''}
+attachment.addEventListener('change',showAttachment);
+function useImage(files){const file=Array.from(files).find(f=>['image/png','image/jpeg'].includes(f.type));if(!file)return false;try{const dt=new DataTransfer();dt.items.add(file);attachment.files=dt.files;showAttachment();return true}catch(e){return false}}
 input.addEventListener('paste',e=>{if(useImage(e.clipboardData.files))e.preventDefault()});
 history.addEventListener('dragover',e=>{if(Array.from(e.dataTransfer.types).includes('Files'))e.preventDefault()});history.addEventListener('drop',e=>{e.preventDefault();useImage(e.dataTransfer.files)});
 let busy=false,previous=null,latest=0,audio=null,soundEnabled=false;
