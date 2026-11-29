@@ -130,7 +130,7 @@ function portalImagePath($file): ?string {
 }
 function portalHistory(int $accountId): array {
     $db = portalChatDb();
-    $q = $db->prepare('SELECT m.id,m.msg,m.user_id,m.time,m.chat_id FROM lh_msg m INNER JOIN vipv_portal_chats p ON p.chat_id=m.chat_id WHERE p.account_id=? AND m.user_id>=0 ORDER BY m.id DESC LIMIT 200');
+    $q = $db->prepare('SELECT m.id,m.msg,m.user_id,m.time,m.chat_id FROM lh_msg m INNER JOIN vipv_portal_chats p ON p.chat_id=m.chat_id WHERE p.account_id=? AND m.user_id>=0 AND (COALESCE(m.meta_msg,\'\')=\'\' OR CASE WHEN JSON_VALID(m.meta_msg) THEN JSON_EXTRACT(m.meta_msg,\'$.content.whisper\') IS NULL ELSE 0 END) ORDER BY m.id DESC LIMIT 200');
     $q->execute([$accountId]);
     $rows = array_reverse($q->fetchAll(PDO::FETCH_ASSOC));
     foreach ($rows as &$row) {
@@ -210,7 +210,7 @@ if (isset($_GET['image']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
         if ($path === null) { http_response_code(404); exit; }
         // Require a published message from the file owner, not just an uploaded file.
         $token = '[file='.$file->id.'_'.$file->security_hash;
-        $q = $db->prepare('SELECT id FROM lh_msg WHERE chat_id=? AND user_id=? AND (LOCATE(?,msg)>0 OR LOCATE(?,msg)>0) LIMIT 1');
+        $q = $db->prepare('SELECT m.id FROM lh_msg m WHERE m.chat_id=? AND m.user_id=? AND (LOCATE(?,m.msg)>0 OR LOCATE(?,m.msg)>0) AND (COALESCE(m.meta_msg,\'\')=\'\' OR CASE WHEN JSON_VALID(m.meta_msg) THEN JSON_EXTRACT(m.meta_msg,\'$.content.whisper\') IS NULL ELSE 0 END) LIMIT 1');
         $q->execute([(int)$file->chat_id,(int)$file->user_id,$token.']',$token.'_img]']);
         if (!$q->fetchColumn()) { http_response_code(404); exit; }
         $info = @getimagesize($path);
