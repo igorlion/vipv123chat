@@ -28,6 +28,10 @@ Options -Indexes
 # Paths are relative to this .htaccess folder (never start them with "/"),
 # so the rules also work if the app is deployed into a sub-directory.
 
+# Chat attachments are private even if their names have a static-file extension.
+RewriteRule ^var/storage(/|$) - [F,L,NC]
+RewriteRule ^vipv-reset-admin\.php$ - [F,L,NC]
+
 # 1. Static files: design/*, extension/<ext>/design/*,
 #    cache/compiledtemplates/*.css|js and uploads in var/*
 RewriteRule \.(gif|jpe?g|png|bmp|css|js|svg|otf|eot|ttf|woff|woff2|mp3|ogg|wasm|wav|pdf|ico|txt)$ - [L]
