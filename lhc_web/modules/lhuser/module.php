@@ -78,6 +78,8 @@ $ViewList['avatarbuilder'] = array(
     'functions' => array( 'selfedit' )
 );
 
+$ViewList['portalsettings'] = array('params'=>array(),'uparams'=>array(),'functions'=>array('selfedit'));
+
 $ViewList['portalprofile'] = array('params'=>array(),'uparams'=>array(),'functions'=>array('selfedit'));
 
 $ViewList['portalaccounts'] = array(
