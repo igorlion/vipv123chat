@@ -13,6 +13,7 @@ compose=(docker compose --env-file .env.local -f compose.local.yaml)
   php -l modules/lhuser/module.php
   php -l modules/lhchat/module.php
   php -l modules/lhchat/portalinbox.php
+  php -l modules/lhfile/downloadfile.php
   php -l design/defaulttheme/tpl/pagelayouts/parts/sidemenu/sidemenu.tpl.php
   php -l design/defaulttheme/tpl/pagelayouts/main.php
   php -l design/defaulttheme/tpl/pagelayouts/parts/page_head_css.tpl.php
