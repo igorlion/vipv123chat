@@ -156,8 +156,8 @@ if (PHP_SAPI === 'cli') {
         exit(1);
     }
     $password = rtrim((string) fgets(STDIN), "\r\n");
-    if (strlen($password)<8 || strlen($password) > 72) {
-        fwrite(STDERR, "Password must be 8-72 bytes.\n");
+    if (!preg_match('/\A(?=.*[A-Z])(?=.*[0-9])[A-Za-z0-9]{8,72}\z/D',$password)) {
+        fwrite(STDERR, "Пароль: 8–72 латинских букв и цифр, минимум одна заглавная буква и одна цифра, без спецсимволов.\n");
         exit(1);
     }
     portalAccountCreate(portalDb(),$argv[2],$password);
@@ -378,8 +378,8 @@ if(window.isSecureContext&&'serviceWorker' in navigator){navigator.serviceWorker
 <form method="post" action="/portal.php?settings=1">
 <input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="change-password">
 <label>Текущий пароль<input type="password" name="current_password" autocomplete="current-password" required maxlength="72"></label>
-<label>Новый пароль (от 8 символов)<input type="password" name="new_password" autocomplete="new-password" required minlength="8" maxlength="72"></label>
-<label>Повтори новый пароль<input type="password" name="confirm_password" autocomplete="new-password" required minlength="8" maxlength="72"></label>
+<label>Новый пароль<input type="password" name="new_password" autocomplete="new-password" required minlength="8" maxlength="72" pattern="(?=.*[A-Z])(?=.*[0-9])[A-Za-z0-9]{8,72}" title="8–72 латинских букв и цифр, минимум одна заглавная буква и одна цифра, без спецсимволов."><small>8–72 латинских букв и цифр, минимум одна заглавная буква и одна цифра, без спецсимволов.</small></label>
+<label>Повтори новый пароль<input type="password" name="confirm_password" autocomplete="new-password" required minlength="8" maxlength="72" pattern="(?=.*[A-Z])(?=.*[0-9])[A-Za-z0-9]{8,72}"></label>
 <button>Сохранить пароль</button></form>
 <p><a href="/portal.php" style="color:var(--accent)">Вернуться в чат</a></p></main>
 <?php elseif (isset($_SESSION['account_id'])): ?>
