@@ -26,11 +26,11 @@
 
 <div class="form-group">
     <label><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('user/login','Password');?></label>
-    <input type="password" class="form-control" name="Password" value="" />
+    <input type="password" class="form-control" name="Password" value="" autocomplete="current-password" />
 </div>
 
 <div class="form-group">
-    <label class="mb-1"><input class="input-checkbox me-1" type="checkbox" name="rememberMe" value="1"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('user/login','Remember me');?></label>
+    <label class="mb-1"><input class="input-checkbox me-1" type="checkbox" name="rememberMe" value="1" <?php if(($_POST['rememberMe']??null)==1)echo 'checked';?>>Запомнить меня</label>
 </div>
 
 <?php include(erLhcoreClassDesign::designtpl('lhuser/oauth_login_multiinclude_tab.tpl.php'));?>
