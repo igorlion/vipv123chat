@@ -55,22 +55,50 @@ $token=$escape($currentUser->getCSFRToken());
 ob_start();
 ?>
 <h1>Клиентские аккаунты</h1>
-<p class="text-muted">Доступ к поддержке не зависит от срока подписки VPN. Блокировка не удаляет переписку.</p>
+<p class="text-muted">Доступ к поддержке не зависит от срока подписки VPN. Блокировка не удаляет переписку.</p><p class="small text-muted">Пароль: 8–72 латинских букв и цифр, минимум одна заглавная буква и одна цифра, без спецсимволов. Скопируй новый пароль до сохранения: после сохранения посмотреть его невозможно.</p><div id="vipv-password-status" role="status" class="small text-muted mb-2"></div>
 <?php if($error!==''): ?><div class="alert alert-danger"><?=$escape($error)?></div><?php elseif(isset($_GET['saved'])): ?><div class="alert alert-success">Изменения сохранены.</div><?php endif; ?>
 <div class="card mb-3"><div class="card-body"><h2 class="h5">Создать аккаунт</h2>
 <form method="post" action="<?=$escape($url)?>" autocomplete="off">
 <input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="action" value="create">
 <div class="row g-2 align-items-end"><div class="col-md-4"><label class="form-label">Логин</label><input class="form-control" name="login" required minlength="3" maxlength="64" pattern="[a-zA-Z0-9_.\\-]{3,64}" autocomplete="off"></div>
-<div class="col-md-4"><label class="form-label">Пароль (от 8 символов)</label><input class="form-control" type="password" name="password" required minlength="8" maxlength="72" autocomplete="new-password"></div>
+<div class="col-md-4"><label class="form-label">Пароль</label><div class="input-group"><input class="form-control" type="text" name="password" required minlength="8" maxlength="72" pattern="(?=.*[A-Z])(?=.*[0-9])[A-Za-z0-9]{8,72}" title="8–72 латинских букв и цифр, минимум одна заглавная буква и одна цифра, без спецсимволов." autocomplete="off" spellcheck="false" autocapitalize="off"><button type="button" class="btn btn-outline-secondary" data-vipv-password="generate">Создать пароль</button><button type="button" class="btn btn-outline-secondary" data-vipv-password="copy">Копировать</button></div></div>
 <div class="col-md-4"><button class="btn btn-primary">Создать</button></div></div></form></div></div>
 <form method="get" action="<?=$escape($url)?>" class="d-flex gap-2 mb-3"><input class="form-control" name="q" value="<?=$escape($search)?>" placeholder="Поиск по логину"><button class="btn btn-secondary">Найти</button></form>
 <p>Аккаунтов: <?=$total?></p>
 <div class="table-responsive"><table class="table align-middle"><thead><tr><th>ID</th><th>Логин</th><th>Статус</th><th>Создан</th><th>Управление</th></tr></thead><tbody>
 <?php foreach($rows as $row): ?><tr><td><?=(int)$row['id']?></td><td><?=$escape($row['login'])?></td><td><?=((int)$row['disabled']?'Заблокирован':((int)$row['locked_until']>time()?'Временная блокировка':'Активен'))?></td><td><?=$escape($row['created_at'])?></td><td>
-<form method="post" action="<?=$escape($url)?>" class="d-flex gap-2 mb-2" autocomplete="off"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="id" value="<?=(int)$row['id']?>"><input type="hidden" name="action" value="password"><input class="form-control form-control-sm" type="password" name="password" placeholder="Новый пароль" required minlength="8" maxlength="72" autocomplete="new-password"><button class="btn btn-sm btn-outline-primary text-nowrap">Сменить пароль</button></form>
+<form method="post" action="<?=$escape($url)?>" class="d-flex flex-wrap gap-2 mb-2" autocomplete="off"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="id" value="<?=(int)$row['id']?>"><input type="hidden" name="action" value="password"><input class="form-control form-control-sm" type="text" name="password" placeholder="Новый пароль" required minlength="8" maxlength="72" pattern="(?=.*[A-Z])(?=.*[0-9])[A-Za-z0-9]{8,72}" title="8–72 латинских букв и цифр, минимум одна заглавная буква и одна цифра, без спецсимволов." autocomplete="off" spellcheck="false" autocapitalize="off"><button type="button" class="btn btn-sm btn-outline-secondary" data-vipv-password="generate">Генерировать</button><button type="button" class="btn btn-sm btn-outline-secondary" data-vipv-password="copy">Копировать</button><button class="btn btn-sm btn-outline-primary text-nowrap">Сменить пароль</button></form>
 <form method="post" action="<?=$escape($url)?>"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="id" value="<?=(int)$row['id']?>"><button class="btn btn-sm <?=((int)$row['disabled']||(int)$row['locked_until']>time())?'btn-outline-success':'btn-outline-danger'?>" name="action" value="<?=((int)$row['disabled']||(int)$row['locked_until']>time())?'unblock':'block'?>"><?=((int)$row['disabled']||(int)$row['locked_until']>time())?'Разблокировать':'Заблокировать'?></button></form>
 </td></tr><?php endforeach; ?></tbody></table></div>
 <nav class="d-flex gap-3"><?php if($page>1): ?><a href="<?=$escape($url.'?q='.rawurlencode($search).'&page='.($page-1))?>">Назад</a><?php endif; ?>Страница <?=$page?> из <?=max(1,(int)ceil($total/25))?><?php if($page*25<$total): ?><a href="<?=$escape($url.'?q='.rawurlencode($search).'&page='.($page+1))?>">Далее</a><?php endif; ?></nav>
+<script>
+(function(){
+const status=document.getElementById('vipv-password-status');
+if(!status)return;
+const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+function pick(chars){
+ const limit=256-256%chars.length, buf=new Uint8Array(1);
+ do{crypto.getRandomValues(buf)}while(buf[0]>=limit);
+ return chars[buf[0]%chars.length];
+}
+function generate(){
+ let password;
+ do{password=Array.from({length:12},()=>pick(alphabet)).join('')}while(!/[A-Z]/.test(password)||!/[0-9]/.test(password));
+ return password;
+}
+document.addEventListener('click',async e=>{
+ const btn=e.target.closest('[data-vipv-password]');if(!btn||!status.isConnected)return;
+ const input=btn.closest('form')?.querySelector('input[name="password"]');if(!input)return;
+ if(btn.dataset.vipvPassword==='generate'){
+  try{input.value=generate();status.textContent='Новый пароль готов. Скопируй его и сохрани изменения.'}catch(e){status.textContent='Генератор недоступен.'}
+ }else{
+  if(!input.value||!input.checkValidity()){input.reportValidity();return}
+  try{await navigator.clipboard.writeText(input.value);status.textContent='Пароль скопирован. Не забудь сохранить изменения.'}
+  catch(e){input.focus();input.select();status.textContent='Выделен пароль. Скопируй вручную.'}
+ }
+});
+})();
+</script>
 <?php
 $Result['content']=ob_get_clean();
 $Result['path']=[['url'=>erLhcoreClassDesign::baseurl('user/userlist'),'title'=>'Пользователи'],['title'=>'Клиентские аккаунты']];
