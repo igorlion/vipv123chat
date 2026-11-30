@@ -48,12 +48,13 @@ ob_start();
 <script>
 (function(){
 const root=document.getElementById('infra-content'),select=document.getElementById('infra-panel'),status=document.getElementById('infra-status'),button=document.getElementById('infra-refresh');
-const snapshots=new Map();let running=false,queued=false,timer;
+const snapshots=new Map(),expandedMetrics=new Map();let running=false,queued=false,timer;
 const fmt=v=>v==null?'—':new Intl.NumberFormat('ru-RU').format(v);
 const bytes=v=>{if(v==null)return '—';let i=0;while(v>=1024&&i<4){v/=1024;i++}return new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(v)+' '+['Б','КиБ','МиБ','ГиБ','ТиБ'][i]};
 function el(tag,cls='',txt=''){const x=document.createElement(tag);if(cls)x.className=cls;x.textContent=txt;return x}
 function table(parent,title,headers,rows){const box=el('div','card infra-table');box.append(el('h2','',title));const t=el('table'),head=el('thead'),tr=el('tr');headers.forEach(x=>tr.append(el('th','',x)));head.append(tr);t.append(head);const body=el('tbody');for(const row of rows){const r=el('tr');for(const v of row){const td=el('td');if(v instanceof Node)td.append(v);else td.textContent=v??'—';r.append(td)}body.append(r)}if(!rows.length){const r=el('tr'),td=el('td','','Нет данных');td.colSpan=headers.length;r.append(td);body.append(r)}t.append(body);box.append(t);parent.append(box)}
 function render(){
+ for(const block of root.querySelectorAll('details[data-panel-metrics]'))expandedMetrics.set(block.dataset.panelMetrics,block.open);
  const ids=select.value==='all'?Array.from(select.options).slice(1).map(x=>x.value):[select.value];root.replaceChildren();
  for(const id of ids){const snap=snapshots.get(id),name=Array.from(select.options).find(x=>x.value===id)?.textContent||id;
   root.append(el('h2','',name));if(!snap){root.append(el('p','text-muted','Получение данных…'));continue}
@@ -65,7 +66,7 @@ function render(){
   const metrics=new Map((d.metrics||[]).filter(x=>x.uuid).map(x=>[x.uuid,x]));
   table(root,'Ноды',['Нода','Статус панели','Онлайн','Трафик учтённый','CPU / RAM'],(d.nodes||[]).map(n=>{const m=metrics.get(n.uuid),state=n.disabled===true?['','Отключена']:n.connected===true?['up','Online']:n.connected===false?['down','Offline']:['','Неизвестно'];return [n.name??'—',el('span','infra-state '+state[0],state[1]),fmt(n.disabled===true||n.connected===false?null:m?.online??n.online),bytes(n.traffic),'— / —']}));
   table(root,'Хосты',['Название','Адрес','Порт','Статус конфигурации','Клиенты онлайн'],(d.hosts||[]).map(h=>[h.name,h.address,h.port,h.disabled===true?'Отключён':h.disabled===false?'Включён':'Неизвестно','—']));
-  if(d.metrics?.length){const details=el('details','card');details.append(el('summary','','Счётчики inbound / outbound'));const rows=[];for(const n of d.metrics){const name=(d.nodes||[]).find(x=>x.uuid===n.uuid)?.name||n.uuid||'—';for(const dir of ['inbounds','outbounds'])for(const m of n[dir]||[])rows.push([name,dir==='inbounds'?'Inbound':'Outbound',m.tag,fmt(m.upload),fmt(m.download)])}table(details,'Сетевые показатели',['Нода','Тип','Tag','Upload (API)','Download (API)'],rows);root.append(details)}
+  if(d.metrics?.length){const details=el('details','card');details.dataset.panelMetrics=id;details.open=expandedMetrics.get(id)===true;details.append(el('summary','','Счётчики inbound / outbound'));const rows=[];for(const n of d.metrics){const name=(d.nodes||[]).find(x=>x.uuid===n.uuid)?.name||n.uuid||'—';for(const dir of ['inbounds','outbounds'])for(const m of n[dir]||[])rows.push([name,dir==='inbounds'?'Inbound':'Outbound',m.tag,fmt(m.upload),fmt(m.download)])}table(details,'Сетевые показатели',['Нода','Тип','Tag','Upload (API)','Download (API)'],rows);root.append(details)}
  }
  if(!ids.length)root.append(el('p','text-muted','Нет подключённых панелей.'));
 }
