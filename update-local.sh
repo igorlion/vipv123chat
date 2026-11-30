@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-git pull --ff-only
+# Re-execute the updated script from the beginning; bash may otherwise
+# continue reading an old or partially replaced script after git pull.
+if [ "${1:-}" != "--after-pull" ]; then
+  git pull --ff-only
+  exec bash "$0" --after-pull
+fi
 compose=(docker compose --env-file .env.local -f compose.local.yaml)
 "${compose[@]}" up -d --no-build --no-deps web
 "${compose[@]}" exec -T -u root web sh -ec '
   d=/var/lib/vipv-secrets
   test -d "$d"
+  grep -q " $d " /proc/self/mountinfo || { echo "Missing persistent secrets volume" >&2; exit 1; }
   if [ ! -e "$d/master.key" ]; then
     umask 077
     t=$(mktemp "$d/.master.XXXXXX")
@@ -19,6 +25,7 @@ compose=(docker compose --env-file .env.local -f compose.local.yaml)
   chown www-data:www-data "$d/master.key"
   chmod 400 "$d/master.key"
 '
+"${compose[@]}" exec -T -u www-data web php -r 'require "lib/vipv/rw-secrets.php"; vipvSecretKey(); echo "Encryption key readable", PHP_EOL;'
 "${compose[@]}" exec -T web sh -ec '
   php -l portal.php
   php -l design/defaulttheme/tpl/lhuser/login.tpl.php
