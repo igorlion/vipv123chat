@@ -1,17 +1,18 @@
 <?php
+require_once __DIR__.'/rw-secrets.php';
 function vipvPanelOrigin(string $value): string {
     $value=rtrim(trim($value),'/');
     if(!preg_match('~\Ahttps://([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::443)?\z~Di',$value,$m)||strlen($m[1])>253||!filter_var($m[1],FILTER_VALIDATE_DOMAIN,FILTER_FLAG_HOSTNAME)||!str_contains($m[1],'.')||filter_var($m[1],FILTER_VALIDATE_IP))throw new DomainException('Укажите HTTPS-адрес панели: https://panel.example.com, без пути и параметров.');
     return 'https://'.strtolower($m[1]);
 }
 function vipvPanelToken(string $key): string {
-    // Secrets are injected into the server environment, never stored in the database or repository.
+    // Existing environment credentials remain supported.
     $token=getenv('VIPV_RW_TOKEN_'.$key);
     return is_string($token)&&preg_match('/\A[!-~]{1,4096}\z/D',$token)?$token:'';
 }
 function vipvPanelGet(array $row,string $path): array {
     if(!preg_match('~^/api/(?:system/stats|system/nodes/metrics|nodes|hosts|users/by-username/[a-zA-Z0-9_.%\~-]+|users/[0-9]+)$~D', $path))throw new DomainException('Недопустимый метод API.');
-    $origin=vipvPanelOrigin($row['origin']);$host=parse_url($origin,PHP_URL_HOST);$token=vipvPanelToken($row['token_key']);
+    $origin=vipvPanelOrigin($row['origin']);$host=parse_url($origin,PHP_URL_HOST);$token=vipvStoredSecret($row,'api') ?: vipvPanelToken($row['token_key']);
     if($token==='')throw new DomainException('Токен не настроен на сервере.');
     if(!function_exists('curl_init'))throw new DomainException('PHP cURL недоступен.');
     // Only public IPv4 destinations; resolve once and pin the address to prevent DNS rebinding.
