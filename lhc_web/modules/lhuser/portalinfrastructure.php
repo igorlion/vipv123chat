@@ -17,6 +17,13 @@ if(isset($_GET['data'])){
     $out=['panel'=>(int)$id,'time'=>time(),'errors'=>[]];
     $scalar=static fn($v)=>is_scalar($v)?$v:null;
     $number=static fn($v)=>is_numeric($v)&&is_finite((float)$v)&&(float)$v>=0?(float)$v:null;
+    // Remnawave returns rounded human-readable cumulative counters, not raw bytes.
+    $counter=static function($v):?string{
+        if(is_int($v)||is_float($v))return is_finite((float)$v)&&$v>=0?(string)$v:null;
+        if(!is_string($v)||strlen($v)>64)return null;
+        $v=trim($v);
+        return preg_match('/\\A[0-9]+(?:\\.[0-9]+)?(?: (?:B|KiB|MiB|GiB|TiB|PiB|KB|MB|GB|TB|PB))?\\z/D',$v)?$v:null;
+    };
     $list=static function(array $v,string $key):array{if(array_is_list($v))return $v;if(isset($v[$key])&&is_array($v[$key])&&array_is_list($v[$key]))return $v[$key];throw new DomainException('Неизвестный формат списка API.');};
     foreach(['nodes'=>'/api/nodes','hosts'=>'/api/hosts','metrics'=>'/api/system/nodes/metrics','stats'=>'/api/system/stats'] as $key=>$path){
         try{
@@ -29,7 +36,7 @@ if(isset($_GET['data'])){
                 foreach($list($raw,'hosts') as $h){if(!is_array($h))continue;$out[$key][]=['name'=>$scalar($h['remark']??null),'address'=>$scalar($h['address']??null),'port'=>$scalar($h['port']??null),'disabled'=>is_bool($h['isDisabled']??null)?$h['isDisabled']:null];}
             }elseif($key==='metrics'){
                 $out[$key]=[];
-                foreach($list($raw,'nodes') as $n){if(!is_array($n))continue;$m=['uuid'=>$scalar($n['nodeUuid']??null),'online'=>$number($n['usersOnline']??null),'inbounds'=>[],'outbounds'=>[]];foreach(['inbounds'=>'inboundsStats','outbounds'=>'outboundsStats'] as $dest=>$src){foreach(($n[$src]??[]) as $v){if(!is_array($v))continue;$m[$dest][]=['tag'=>$scalar($v['tag']??null),'upload'=>$number($v['upload']??null),'download'=>$number($v['download']??null)];}}$out[$key][]=$m;}
+                foreach($list($raw,'nodes') as $n){if(!is_array($n))continue;$m=['uuid'=>$scalar($n['nodeUuid']??null),'online'=>$number($n['usersOnline']??null),'inbounds'=>[],'outbounds'=>[]];foreach(['inbounds'=>'inboundsStats','outbounds'=>'outboundsStats'] as $dest=>$src){foreach(($n[$src]??[]) as $v){if(!is_array($v))continue;$m[$dest][]=['tag'=>$scalar($v['tag']??null),'upload'=>$counter($v['upload']??null),'download'=>$counter($v['download']??null)];}}$out[$key][]=$m;}
             }else{
                 $out[$key]=['users'=>$number($raw['users']['totalUsers']??null),'online'=>$number($raw['onlineStats']['onlineNow']??null),'connections'=>$number($raw['nodes']['totalOnline']??null)];
             }
@@ -44,7 +51,7 @@ ob_start();
 </style>
 <div class="infra"><div class="infra-top"><label for="infra-panel">Панель</label><select id="infra-panel" class="form-control"><option value="all">Все панели</option><?php foreach($panels as $p):?><option value="<?=(int)$p['id']?>"><?=$e($p['name'])?></option><?php endforeach;?></select><button class="btn" id="infra-refresh" type="button">Обновить</button><span id="infra-status" role="status">Автообновление: 10 секунд</span></div>
 <?php if($error):?><p class="alert"><?=$e($error)?></p><?php endif;?>
-<div id="infra-content" data-url="<?=$e($url)?>"></div><p class="small text-muted">Онлайн на ноде не означает успешный VPN-туннель. Пользователь может учитываться на нескольких нодах. Точное число клиентов на отдельном хосте, CPU/RAM нод и скорость не подменяются статистикой панели. Счётчики inbound/outbound отображаются в исходных единицах API.</p></div>
+<div id="infra-content" data-url="<?=$e($url)?>"></div><p class="small text-muted">Онлайн на ноде не означает успешный VPN-туннель. Пользователь может учитываться на нескольких нодах. Точное число клиентов на отдельном хосте, CPU/RAM нод и скорость не подменяются статистикой панели. Счётчики inbound/outbound показывают накопленный объём в исходных единицах API, а не мгновенную скорость. Период накопления API не уточняет.</p></div>
 <script>
 (function(){
 const root=document.getElementById('infra-content'),select=document.getElementById('infra-panel'),status=document.getElementById('infra-status'),button=document.getElementById('infra-refresh');
@@ -66,7 +73,7 @@ function render(){
   const metrics=new Map((d.metrics||[]).filter(x=>x.uuid).map(x=>[x.uuid,x]));
   table(root,'Ноды',['Нода','Статус панели','Онлайн','Трафик учтённый','CPU / RAM'],(d.nodes||[]).map(n=>{const m=metrics.get(n.uuid),state=n.disabled===true?['','Отключена']:n.connected===true?['up','Online']:n.connected===false?['down','Offline']:['','Неизвестно'];return [n.name??'—',el('span','infra-state '+state[0],state[1]),fmt(n.disabled===true||n.connected===false?null:m?.online??n.online),bytes(n.traffic),'— / —']}));
   table(root,'Хосты',['Название','Адрес','Порт','Статус конфигурации','Клиенты онлайн'],(d.hosts||[]).map(h=>[h.name,h.address,h.port,h.disabled===true?'Отключён':h.disabled===false?'Включён':'Неизвестно','—']));
-  if(d.metrics?.length){const details=el('details','card');details.dataset.panelMetrics=id;details.open=expandedMetrics.get(id)===true;details.append(el('summary','','Счётчики inbound / outbound'));const rows=[];for(const n of d.metrics){const name=(d.nodes||[]).find(x=>x.uuid===n.uuid)?.name||n.uuid||'—';for(const dir of ['inbounds','outbounds'])for(const m of n[dir]||[])rows.push([name,dir==='inbounds'?'Inbound':'Outbound',m.tag,fmt(m.upload),fmt(m.download)])}table(details,'Сетевые показатели',['Нода','Тип','Tag','Upload (API)','Download (API)'],rows);root.append(details)}
+  if(d.metrics?.length){const details=el('details','card');details.dataset.panelMetrics=id;details.open=expandedMetrics.get(id)===true;details.append(el('summary','','Счётчики inbound / outbound'));const rows=[];for(const n of d.metrics){const name=(d.nodes||[]).find(x=>x.uuid===n.uuid)?.name||n.uuid||'—';for(const dir of ['inbounds','outbounds'])for(const m of n[dir]||[])rows.push([name,dir==='inbounds'?'Inbound':'Outbound',m.tag,m.upload??'—',m.download??'—'])}table(details,'Сетевые показатели',['Нода','Тип','Tag','Upload (накоплено)','Download (накоплено)'],rows);root.append(details)}
  }
  if(!ids.length)root.append(el('p','text-muted','Нет подключённых панелей.'));
 }
