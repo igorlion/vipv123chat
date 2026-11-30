@@ -9,7 +9,11 @@ compose=(docker compose --env-file .env.local -f compose.local.yaml)
   test -d "$d"
   if [ ! -e "$d/master.key" ]; then
     umask 077
-    php -r "if(file_put_contents(\x27/var/lib/vipv-secrets/master.key\x27,random_bytes(32))!==32)exit(1);"
+    t=$(mktemp "$d/.master.XXXXXX")
+    head -c 32 /dev/urandom > "$t"
+    test "$(wc -c < "$t")" -eq 32
+    ln "$t" "$d/master.key" 2>/dev/null || test -f "$d/master.key"
+    rm -f "$t"
   fi
   test "$(wc -c < "$d/master.key")" -eq 32
   chown www-data:www-data "$d/master.key"
