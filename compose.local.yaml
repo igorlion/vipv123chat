@@ -21,6 +21,17 @@ services:
         condition: service_healthy
       composer-bin:
         condition: service_completed_successfully
+  metrics-collector:
+    image: vipv123chat-local:dev
+    user: www-data
+    entrypoint: ["php", "/var/www/html/lib/vipv/rw-collector.php"]
+    restart: unless-stopped
+    volumes:
+      - ./lhc_web:/var/www/html:ro
+      - rw-secrets:/var/lib/vipv-secrets:ro
+    depends_on:
+      db:
+        condition: service_healthy
   composer-bin:
     image: composer:2
     entrypoint: ['/bin/sh', '-c', 'cp /usr/bin/composer /shared/composer']
