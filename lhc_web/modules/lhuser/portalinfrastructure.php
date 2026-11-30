@@ -7,7 +7,7 @@ require_once __DIR__.'/../../lib/vipv/remnawave.php';
 $e=static fn($v)=>htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
 $url=erLhcoreClassDesign::baseurl('user/portalinfrastructure');
 $panels=[];$error='';
-try{$db=portalDb();$panels=$db->query('SELECT id,name,origin,token_key FROM vipv_rw_panels ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);}catch(Throwable $ex){$error='Добавьте панель в настройках.';}
+try{$db=portalDb();$panels=$db->query('SELECT * FROM vipv_rw_panels ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);}catch(Throwable $ex){$error='Добавьте панель в настройках.';}
 if(isset($_GET['data'])){
     header('Content-Type: application/json; charset=utf-8');
     $id=filter_var($_GET['panel']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
