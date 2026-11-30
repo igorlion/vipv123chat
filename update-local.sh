@@ -34,6 +34,8 @@ compose=(docker compose --env-file .env.local -f compose.local.yaml)
   php -l lib/vipv/accounts.php
   php -l lib/vipv/remnawave.php
   php -l lib/vipv/rw-secrets.php
+  php -l lib/vipv/rw-history.php
+  php -l lib/vipv/rw-collector.php
   php -l modules/lhuser/portalinfrastructure.php
   php -l modules/lhuser/portalsettings.php
   php -l modules/lhuser/portalprofile.php; php -l modules/lhuser/portalaccounts.php
@@ -50,4 +52,7 @@ compose=(docker compose --env-file .env.local -f compose.local.yaml)
   php -l design/defaulttheme/tpl/pagelayouts/parts/page_head.tpl.php
   find cache/compiledtemplates -maxdepth 1 -type f -name "*.php" -delete
 '
+"${compose[@]}" up -d --no-build --no-deps metrics-collector
+"${compose[@]}" restart metrics-collector
+"${compose[@]}" ps metrics-collector
 echo "Update complete. Refresh the browser."
