@@ -15,12 +15,12 @@ function vipvHistoryStore(PDO $db,int $panel,array $nodes,int $now):void {
         $q->execute([$panel,$uuid,$sample,$valid?($n['online_users']??null):null,$valid?($n['cpu_load_avg_1m']??null):null,$valid?($n['cpu_load_avg_5m']??null):null,$valid?($n['cpu_load_avg_15m']??null):null,$valid?$ram:null,$valid?($n['network_rx_bytes_per_sec']??null):null,$valid?($n['network_tx_bytes_per_sec']??null):null]);
     }
 }
-function vipvHistoryRead(PDO $db,int $panel,string $uuid,int $hours):array {
+function vipvHistoryRead(PDO $db,int $panel,string $uuid,int $hours,?int $anchor=null):array {
     if(!in_array($hours,[1,6,24,168],true)||!preg_match('/^[a-f0-9-]{36}$/D',$uuid))throw new DomainException('Недопустимый диапазон истории.');
     $step=match($hours){1=>30,6=>60,24=>180,168=>900};
-    $end=intdiv(time(),$step)*$step;
-    $q=$db->prepare('SELECT FLOOR(sampled_at / '.$step.') * '.$step.' AS t,MAX(online) AS online,AVG(load1) AS load1,AVG(load5) AS load5,AVG(load15) AS load15,AVG(ram_percent) AS ram,AVG(rx) AS rx,AVG(tx) AS tx FROM vipv_rw_history WHERE panel_id=? AND node_uuid=? AND sampled_at>=? GROUP BY t ORDER BY t');
-    $q->execute([$panel,$uuid,$end-$hours*3600]);
+    $end=intdiv($anchor??time(),$step)*$step;
+    $q=$db->prepare('SELECT FLOOR(sampled_at / '.$step.') * '.$step.' AS t,MAX(online) AS online,AVG(load1) AS load1,AVG(load5) AS load5,AVG(load15) AS load15,AVG(ram_percent) AS ram,AVG(rx) AS rx,AVG(tx) AS tx FROM vipv_rw_history WHERE panel_id=? AND node_uuid=? AND sampled_at>=? AND sampled_at<? GROUP BY t ORDER BY t');
+    $q->execute([$panel,$uuid,$end-$hours*3600,$end+$step]);
     $rows=[];foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){$t=(int)$row['t'];foreach($row as $k=>$v)$row[$k]=$v===null?null:(in_array($k,['t','online'],true)?(int)$v:(float)$v);$rows[$t]=$row;}
     $out=[];for($t=$end-$hours*3600;$t<=$end;$t+=$step)$out[]=$rows[$t]??['t'=>$t,'online'=>null,'load1'=>null,'load5'=>null,'load15'=>null,'ram'=>null,'rx'=>null,'tx'=>null];
     return $out;
