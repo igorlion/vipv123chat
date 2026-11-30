@@ -10,6 +10,7 @@ require_once __DIR__.'/../../lib/vipv/remnawave.php';
 try{
     $db=portalDb();
     $db->exec("CREATE TABLE IF NOT EXISTS vipv_rw_panels (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, name VARCHAR(64) NOT NULL UNIQUE, origin VARCHAR(280) NOT NULL, token_key VARCHAR(48) CHARACTER SET ascii NOT NULL UNIQUE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    vipvSecretSchema($db);
     if($_SERVER['REQUEST_METHOD']==='POST'){
         if(!is_string($_POST['csfr_token']??null)||!$currentUser->validateCSFRToken($_POST['csfr_token'])){http_response_code(403);exit('Invalid CSRF token');}
         $action=$_POST['action']??'';
@@ -18,13 +19,37 @@ try{
             $origin=is_string($_POST['origin']??null)?vipvPanelOrigin($_POST['origin']):'';
             if($name===''||!mb_check_encoding($name,'UTF-8')||mb_strlen($name)>64||$origin==='')throw new DomainException('Укажите название и адрес панели.');
             $key=strtoupper(bin2hex(random_bytes(8)));
-            $q=$db->prepare('INSERT INTO vipv_rw_panels(name,origin,token_key) VALUES (?,?,?)');$q->execute([$name,$origin,$key]);
+            $api=is_string($_POST['api_token']??null)?trim($_POST['api_token']):'';
+            if(!preg_match('/\A[!-~]{1,4096}\z/D',$api))throw new DomainException('Укажите API-токен только для чтения.');
+            $encrypted=vipvSecretEncrypt($api,$key.':api');
+            vipvPanelTest(['origin'=>$origin,'token_key'=>$key,'api_secret'=>$encrypted]);
+            $q=$db->prepare('INSERT INTO vipv_rw_panels(name,origin,token_key,api_secret) VALUES (?,?,?,?)');$q->execute([$name,$origin,$key,$encrypted]);
             header('Location: '.$url.'?saved=1',true,303);exit;
-        }elseif($action==='test'){
+        }elseif(in_array($action,['test','save_api','save_metrics','disable_metrics','test_metrics'],true)){
             $id=filter_var($_POST['id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
             $q=$db->prepare('SELECT * FROM vipv_rw_panels WHERE id=?');$q->execute([$id]);$row=$q->fetch(PDO::FETCH_ASSOC);
             if(!$row)throw new DomainException('Панель не найдена.');
-            $notice=$row['name'].': '.vipvPanelTest($row);
+            if($action==='save_api'){
+                $api=is_string($_POST['api_token']??null)?trim($_POST['api_token']):'';
+                if(!preg_match('/\A[!-~]{1,4096}\z/D',$api))throw new DomainException('Некорректный API-токен.');
+                $row['api_secret']=vipvSecretEncrypt($api,$row['token_key'].':api');
+                vipvPanelTest($row);
+                $db->prepare('UPDATE vipv_rw_panels SET api_secret=? WHERE id=?')->execute([$row['api_secret'],$id]);
+                $notice='API-токен проверен и сохранён.';
+            }elseif($action==='save_metrics'){
+                $user=is_string($_POST['metrics_user']??null)?trim($_POST['metrics_user']):'';
+                $pass=is_string($_POST['metrics_pass']??null)?$_POST['metrics_pass']:'';
+                if(!preg_match('/\A[!-~]{1,255}\z/D',$user)||str_contains($user,':'))throw new DomainException('Некорректный логин метрик.');
+                $row['metrics_user']=$user;$row['metrics_secret']=vipvSecretEncrypt($pass,$row['token_key'].':metrics');
+                $nodes=vipvMetricsGet($row,true);
+                $db->prepare('UPDATE vipv_rw_panels SET metrics_user=?,metrics_secret=? WHERE id=?')->execute([$user,$row['metrics_secret'],$id]);
+                $notice='Метрики подключены. Получены данные нод: '.count($nodes).'.';
+            }elseif($action==='disable_metrics'){
+                $db->prepare('UPDATE vipv_rw_panels SET metrics_user=NULL,metrics_secret=NULL WHERE id=?')->execute([$id]);
+                $notice='Расширенные метрики отключены в приложении.';
+            }elseif($action==='test_metrics'){
+                $notice='Метрики доступны. Нод: '.count(vipvMetricsGet($row,true)).'.';
+            }else $notice=$row['name'].': '.vipvPanelTest($row);
         }else throw new DomainException('Неизвестное действие.');
     }
 }catch(DomainException $ex){$error=$ex->getMessage();}
@@ -33,11 +58,14 @@ if(isset($db)){try{$rows=$db->query('SELECT * FROM vipv_rw_panels ORDER BY id')-
 $token=$e($currentUser->getCSFRToken());
 ob_start();
 ?>
-<style>.rw-settings{max-width:1000px;margin:0 auto}.rw-settings .rw-form{display:grid;grid-template-columns:1fr 2fr auto;gap:12px;align-items:end}.rw-settings .rw-item{display:flex;gap:15px;justify-content:space-between;align-items:center;flex-wrap:wrap}.rw-settings .rw-item h2{margin:0 0 4px}.rw-settings .rw-key{overflow-wrap:anywhere;font-size:12px;color:var(--vipv-muted)}.rw-settings .rw-present{color:#159b62}.rw-settings .rw-missing{color:var(--vipv-muted)}@media(max-width:700px){.rw-settings .rw-form{grid-template-columns:1fr}}</style>
+<style>.rw-settings{max-width:1000px;margin:0 auto}.rw-settings .rw-form{display:grid;grid-template-columns:1fr 2fr;gap:12px;align-items:end}.rw-settings .rw-item{display:flex;gap:15px;justify-content:space-between;align-items:center;flex-wrap:wrap}.rw-settings .rw-item>div,.rw-settings .rw-item>details{width:100%}.rw-settings .rw-item h2{margin:0 0 4px}.rw-settings .rw-key{overflow-wrap:anywhere;font-size:12px;color:var(--vipv-muted)}.rw-settings .rw-present{color:#159b62}.rw-settings .rw-missing{color:var(--vipv-muted)}@media(max-width:700px){.rw-settings .rw-form{grid-template-columns:1fr}}</style>
 <div class="rw-settings"><p class="account-intro">Подключения к Remnawave. Только чтение данных; подписки и настройки VPN не изменяются.</p>
-<?php if($error!==''):?><div class="alert alert-danger" role="alert"><?=$e($error)?></div><?php elseif($notice!==''):?><div class="alert alert-success" role="status"><?=$e($notice)?></div><?php elseif(isset($_GET['saved'])):?><div class="alert alert-success">Панель добавлена. Настройте токен на сервере.</div><?php endif;?>
-<div class="card"><h2>Добавить панель</h2><form method="post" action="<?=$e($url)?>" class="rw-form"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="action" value="add"><div><label for="rw-name">Название</label><input class="form-control" id="rw-name" name="name" maxlength="64" required placeholder="Панель 1"></div><div><label for="rw-origin">Адрес HTTPS</label><input class="form-control" id="rw-origin" name="origin" type="url" maxlength="280" required placeholder="https://panel.example.com"></div><button class="btn btn-primary">Добавить</button></form></div>
-<?php foreach($rows as $row):?><div class="card rw-item"><div><h2><?=$e($row['name'])?></h2><div class="small text-muted"><?=$e($row['origin'])?></div><div class="rw-key">Переменная токена: VIPV_RW_TOKEN_<?=$e($row['token_key'])?></div><div class="<?=vipvPanelToken($row['token_key'])!==''?'rw-present':'rw-missing'?> small"><?=vipvPanelToken($row['token_key'])!==''?'Токен настроен':'Токен не настроен'?></div></div><form method="post" action="<?=$e($url)?>"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="id" value="<?=(int)$row['id']?>"><button class="btn" name="action" value="test" <?=vipvPanelToken($row['token_key'])===''?'disabled':''?>>Проверить API</button></form></div><?php endforeach;?>
+<?php if($error!==''):?><div class="alert alert-danger" role="alert"><?=$e($error)?></div><?php elseif($notice!==''):?><div class="alert alert-success" role="status"><?=$e($notice)?></div><?php elseif(isset($_GET['saved'])):?><div class="alert alert-success">Панель добавлена, API проверен.</div><?php endif;?>
+<div class="card"><h2>Добавить панель</h2><form method="post" action="<?=$e($url)?>" class="rw-form"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="action" value="add"><div><label for="rw-name">Название</label><input class="form-control" id="rw-name" name="name" maxlength="64" required placeholder="Панель 1"></div><div><label for="rw-origin">Адрес HTTPS</label><input class="form-control" id="rw-origin" name="origin" type="url" maxlength="280" required placeholder="https://panel.example.com"></div><div><label for="rw-api">API-токен (Read Only)</label><input class="form-control" id="rw-api" name="api_token" type="password" maxlength="4096" autocomplete="new-password" required></div><button class="btn btn-primary">Проверить и подключить</button></form></div>
+<?php foreach($rows as $row): $hasApi=!empty($row['api_secret'])||vipvPanelToken($row['token_key'])!=='';$hasMetrics=!empty($row['metrics_secret']);?><div class="card rw-item"><div><h2><?=$e($row['name'])?></h2><div class="small text-muted"><?=$e($row['origin'])?></div><div class="<?=$hasApi?'rw-present':'rw-missing'?> small"><?=$hasApi?'API-токен настроен':'API-токен не настроен'?> · <?=!empty($row['api_secret'])?'Зашифрованное хранение':'Переменная окружения'?></div><div class="<?=$hasMetrics?'rw-present':'rw-missing'?> small"><?=$hasMetrics?'Расширенные метрики подключены':'Расширенные метрики не подключены'?></div></div>
+<form method="post" action="<?=$e($url)?>"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="id" value="<?=(int)$row['id']?>"><button class="btn" name="action" value="test" <?=$hasApi?'':'disabled'?>>Проверить API</button> <?php if($hasMetrics):?><button class="btn" name="action" value="test_metrics">Проверить метрики</button><button class="btn" name="action" value="disable_metrics" onclick="return confirm('Отключить расширенные метрики?')">Отключить метрики</button><?php endif;?></form>
+<details><summary>Изменить API-токен</summary><form method="post" action="<?=$e($url)?>" class="rw-form"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="id" value="<?=(int)$row['id']?>"><input type="hidden" name="action" value="save_api"><div><label>Новый токен</label><input class="form-control" type="password" name="api_token" maxlength="4096" autocomplete="new-password" required></div><button class="btn">Проверить и сохранить</button></form></details>
+<details <?=!$hasMetrics?'open':''?>><summary>Расширенный мониторинг</summary><p class="small text-muted">Адрес метрик: <?=$e($row['origin'])?>/metrics. Используйте METRICS_USER и METRICS_PASS панели. Endpoint должен требовать авторизацию и быть доступен через HTTPS. Не открывайте порт 3001 напрямую.</p><form method="post" action="<?=$e($url)?>" class="rw-form"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="id" value="<?=(int)$row['id']?>"><input type="hidden" name="action" value="save_metrics"><div><label>Логин метрик</label><input class="form-control" name="metrics_user" maxlength="255" autocomplete="off" required></div><div><label>Пароль метрик</label><input class="form-control" type="password" name="metrics_pass" maxlength="4096" autocomplete="new-password" required></div><button class="btn btn-primary">Проверить и подключить метрики</button></form></details></div><?php endforeach;?>
 <?php if(!$rows):?><p class="text-muted">Панели ещё не добавлены.</p><?php endif;?></div>
 <?php
 $Result['body_class']='vipv-settings-page';
