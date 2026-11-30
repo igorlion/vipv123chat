@@ -18,7 +18,7 @@ if(isset($_GET['data'])){
     $scalar=static fn($v)=>is_scalar($v)?$v:null;
     $number=static fn($v)=>is_numeric($v)&&is_finite((float)$v)&&(float)$v>=0?(float)$v:null;
     $list=static function(array $v,string $key):array{if(array_is_list($v))return $v;if(isset($v[$key])&&is_array($v[$key])&&array_is_list($v[$key]))return $v[$key];throw new DomainException('Неизвестный формат списка API.');};
-    foreach(['nodes'=>'/api/nodes','hosts'=>'/api/hosts','metrics'=>'/api/system/nodes-metrics','stats'=>'/api/system/stats'] as $key=>$path){
+    foreach(['nodes'=>'/api/nodes','hosts'=>'/api/hosts','metrics'=>'/api/system/nodes/metrics','stats'=>'/api/system/stats'] as $key=>$path){
         try{
             $raw=vipvPanelGet($panel,$path);
             if($key==='nodes'){
