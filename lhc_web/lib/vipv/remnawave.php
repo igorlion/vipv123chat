@@ -30,7 +30,7 @@ function vipvPanelGet(array $row,string $path): array {
 }
 function vipvPanelTest(array $row): string {vipvPanelGet($row,'/api/system/stats');return 'Соединение с API подтверждено (HTTP 200).';}
 
-function vipvMetricsGet(array $row):array {
+function vipvMetricsGet(array $row,bool $verifyProtected=false):array {
     $user=$row['metrics_user']??'';$pass=vipvStoredSecret($row,'metrics');
     if($user===''||$pass==='')throw new DomainException('Расширенные метрики не настроены.');
     $origin=vipvPanelOrigin($row['origin']);$host=parse_url($origin,PHP_URL_HOST);
@@ -39,6 +39,12 @@ function vipvMetricsGet(array $row):array {
     foreach($records as $ip)if(!filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4|FILTER_FLAG_GLOBAL_RANGE))throw new DomainException('Адрес панели не является публичным IPv4.');
     $ch=curl_init($origin.'/metrics');$body='';
     curl_setopt_array($ch,[CURLOPT_HTTPGET=>true,CURLOPT_HTTPAUTH=>CURLAUTH_BASIC,CURLOPT_USERPWD=>$user.':'.$pass,CURLOPT_HTTPHEADER=>['Accept: text/plain'],CURLOPT_PROTOCOLS_STR=>'HTTPS',CURLOPT_FOLLOWLOCATION=>false,CURLOPT_PROXY=>'',CURLOPT_RESOLVE=>[$host.':443:'.$records[0]],CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_CONNECTTIMEOUT=>4,CURLOPT_TIMEOUT=>8,CURLOPT_WRITEFUNCTION=>static function($ch,$chunk)use(&$body){if(strlen($body)+strlen($chunk)>4194304)return 0;$body.=$chunk;return strlen($chunk);}]);
+    if($verifyProtected){
+        curl_setopt($ch,CURLOPT_USERPWD,null);
+        $probe=curl_exec($ch);$probeCode=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE);
+        if($probe===false||$probeCode!==401)throw new DomainException('HTTPS /metrics должен возвращать 401 без авторизации (получен HTTP '.$probeCode.').');
+        $body='';curl_setopt($ch,CURLOPT_USERPWD,$user.':'.$pass);
+    }
     $ok=curl_exec($ch);$code=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE);unset($ch,$pass);
     if($ok===false||$code!==200)throw new DomainException('Метрики недоступны (HTTP '.$code.'). Проверьте HTTPS /metrics и авторизацию.');
     $allowed=['online_users','status','network_rx_bytes_per_sec','network_tx_bytes_per_sec','network_rx_bytes_total','network_tx_bytes_total','memory_total_bytes','memory_free_bytes','uptime_seconds','cpu_count','cpu_load_avg_1m','cpu_load_avg_5m','cpu_load_avg_15m','inbound_upload_bytes','inbound_download_bytes','outbound_upload_bytes','outbound_download_bytes'];
