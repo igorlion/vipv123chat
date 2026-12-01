@@ -34,6 +34,8 @@ compose=(docker compose --env-file .env.local -f compose.local.yaml)
   php -l lib/vipv/accounts.php
   php -l lib/vipv/remnawave.php
   php -l lib/vipv/rw-secrets.php
+  php -l lib/vipv/support.php
+  php -l lib/vipv/rw-events.php
   php -l lib/vipv/rw-history.php
   php -l lib/vipv/rw-collector.php
   php -l modules/lhuser/portalinfrastructure.php
