@@ -29,6 +29,17 @@ function portalDb(): PDO {
         ) ENGINE=InnoDB");
         $connection->exec('ALTER TABLE vipv_portal_accounts ADD COLUMN IF NOT EXISTS disabled TINYINT UNSIGNED NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS auth_version BIGINT UNSIGNED NOT NULL DEFAULT 0');
     }
+    // The operator inbox must work before the first client sends a message.
+    try {
+        $connection->query('SELECT account_id,chat_id FROM vipv_portal_chats LIMIT 0');
+    } catch (PDOException $e) {
+        if ((int)($e->errorInfo[1] ?? 0)!==1146) throw $e;
+        $connection->exec("CREATE TABLE IF NOT EXISTS vipv_portal_chats (
+            account_id BIGINT UNSIGNED NOT NULL,
+            chat_id BIGINT UNSIGNED NOT NULL UNIQUE,
+            PRIMARY KEY(account_id,chat_id)
+        ) ENGINE=InnoDB");
+    }
     $pdo = $connection;
     return $pdo;
 }
