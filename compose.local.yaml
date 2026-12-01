@@ -24,6 +24,9 @@ services:
   metrics-collector:
     image: vipv123chat-local:dev
     user: www-data
+    env_file:
+      - path: .env.remnawave.local
+        required: false
     entrypoint: ["php", "/var/www/html/lib/vipv/rw-collector.php"]
     restart: unless-stopped
     volumes:
