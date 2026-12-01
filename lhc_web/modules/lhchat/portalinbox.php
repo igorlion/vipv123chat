@@ -32,6 +32,19 @@ try {
         $q->execute([$accountId,(int)$currentUser->getUserID(),$lastId]);
         echo '{"ok":true}';exit;
     }
+    if(isset($_GET['diagnostics'])){
+        header('Content-Type: application/json; charset=UTF-8');
+        $accountId=filter_var($_GET['client']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+        $part=$_GET['diagnostics'];
+        if(!$accountId||!in_array($part,['subscription','infrastructure'],true)||!$canSeeText||!$currentUser->hasAccessTo('lhuser','edituser')){http_response_code(403);echo '{"error":"Доступ запрещён"}';exit;}
+        $q=$db->prepare('SELECT chat_id FROM vipv_portal_chats WHERE account_id=? ORDER BY chat_id DESC');$q->execute([$accountId]);$allowed=false;
+        foreach($q->fetchAll(PDO::FETCH_COLUMN) as $id){try{$chat=erLhcoreClassModelChat::fetch((int)$id);if(is_object($chat)&&erLhcoreClassChat::hasAccessToRead($chat)){$allowed=true;break;}}catch(Throwable $ignored){}}
+        if(!$allowed){http_response_code(403);echo '{"error":"Доступ запрещён"}';exit;}
+        session_write_close();
+        try{require_once __DIR__.'/../../lib/vipv/support.php';echo json_encode(vipvSupportDiagnostics($db,$accountId,$part),JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE);}
+        catch(Throwable $ex){http_response_code(503);echo '{"error":"Диагностические сведения недоступны"}';}
+        exit;
+    }
     // Independent of search, pagination and the selected conversation. Owner-only inbox.
     $incomingId=(int)$db->query('SELECT COALESCE(MAX(m.id),0) FROM lh_msg m JOIN vipv_portal_chats p ON p.chat_id=m.chat_id JOIN lh_chat c ON c.id=p.chat_id WHERE m.user_id=0')->fetchColumn();
     // Filter candidates before pagination; retain native chat ACL checks below.
@@ -176,7 +189,7 @@ body.vipv-inbox-page #page-content-wrapper{width:100%;min-width:0}
 .vipv-filters{display:flex;gap:3px;padding:0 10px 8px;border-bottom:1px solid var(--vipv-line)}.vipv-filters button{background:none;border:0;border-bottom:2px solid transparent;padding:8px 6px;font-size:12px;color:var(--vipv-muted);flex:1;white-space:nowrap}.vipv-filters button[aria-pressed=true]{color:var(--vipv-accent);border-color:var(--vipv-accent);font-weight:650}.vipv-client[hidden]{display:none!important}.vipv-client-info>.d-flex>small{min-width:0}.vipv-date{align-self:center;font-size:11px;color:var(--vipv-muted);background:var(--vipv-bg);padding:3px 10px;border-radius:20px;margin:8px 0}.vipv-client.active .vipv-avatar{background:var(--vipv-surface)}.vipv-msg small{opacity:1}.vipv-filter-empty{padding:16px;color:var(--vipv-muted);font-size:13px}
 .vipv-image-link{cursor:zoom-in}#vipv-image-viewer{position:fixed;border:1px solid var(--vipv-line);border-radius:16px;background:var(--vipv-surface);color:var(--ink);max-width:96vw;max-height:94dvh;padding:46px 16px 16px;text-align:center}#vipv-image-viewer::backdrop{background:#000c}#vipv-image-viewer img{display:block;object-fit:contain;max-width:min(90vw,1600px);max-height:76dvh;margin:auto}#vipv-image-close{position:absolute;right:9px;top:6px;border:0;background:none;font-size:26px;padding:0 9px}#vipv-image-original{display:inline-block;color:var(--vipv-accent);font-size:13px;margin-top:12px}
 .vipv-thread-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}.vipv-card-link{gap:7px}.vipv-card-link svg{flex:none}@media(max-width:600px){.vipv-card-link span{display:none}.vipv-card-link{padding:8px!important}#vipv-close-chat{font-size:11px;white-space:normal;max-width:105px}.vipv-thread-actions{gap:5px}}
-</style>
+.vipv-diagnostics{flex:none;border-bottom:1px solid var(--vipv-line);padding:8px 18px;background:var(--vipv-surface);font-size:13px;max-height:38%;overflow:auto}.vipv-diagnostics summary{cursor:pointer;font-weight:650}.vipv-diagnostics summary span{float:right;color:var(--vipv-muted);font-size:12px;font-weight:400}.vipv-diag-content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:10px 0 4px}.vipv-diag-block{min-width:0;background:var(--vipv-bg);border-radius:9px;padding:10px;overflow-wrap:anywhere}.vipv-diag-block p{margin:5px 0}.vipv-diag-content small{color:var(--vipv-muted);align-self:center}.vipv-diag-content button{justify-self:start}@media(max-width:767px){.vipv-diag-content{grid-template-columns:1fr}.vipv-diagnostics{max-height:45%;padding:6px 12px}}</style>
 <script>document.addEventListener('change',function(e){if(e.target.id==='vipv-attachment'){const n=document.getElementById('vipv-file-name');if(n)n.textContent=e.target.files[0]?'Вложение: '+e.target.files[0].name:''}});</script>
 <div class="vipv-toolbar d-flex flex-wrap gap-2 align-items-center mb-3"><h1 class="vipv-page-title mb-0 me-auto">Обращения клиентов</h1><button type="button" id="vipv-sound" class="btn btn-outline-secondary btn-sm" aria-pressed="false" title="Звук выключен" aria-label="Звук выключен"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3Zm13 0 5 6m0-6-5 6"/></svg></button><button type="button" id="vipv-desktop-notify" class="btn btn-outline-secondary btn-sm" aria-pressed="false" title="Уведомления выключены" aria-label="Уведомления выключены"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M6 8c0 7-3 7-3 9h14M10 20a2 2 0 0 0 4 0m-4-17a6 6 0 0 1 8 5c0 2 .2 3.5.6 4.6"/></svg></button><a id="vipv-refresh" class="btn btn-outline-secondary btn-sm" href="<?=$e($url.'?client='.$selected.'&q='.rawurlencode($search).'&page='.$page.'&filter='.$filter)?>" title="Обновить переписку" aria-label="Обновить переписку"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.5 8a7 7 0 0 1 12-2L20 9M4 15l2.5 3a7 7 0 0 0 12-2"/></svg></a><small id="vipv-sync-status" class="text-muted" role="status">Автообновление</small></div>
 <?php if($error):?><div class="alert alert-danger"><?=$e($error)?></div><?php endif;?>
@@ -188,6 +201,7 @@ body.vipv-inbox-page #page-content-wrapper{width:100%;min-width:0}
 </div></aside>
 <section class="vipv-thread" id="vipv-thread">
 <?php if($selectedRow):?><header class="p-3 border-bottom d-flex justify-content-between align-items-center gap-2"><div class="d-flex align-items-center gap-2"><button type="button" id="vipv-back-list" class="btn btn-sm btn-outline-secondary me-2" aria-label="К списку клиентов">‹</button><span class="vipv-avatar" aria-hidden="true"><?=$e(strtoupper(substr($selectedRow['login'],0,2)))?></span><div><strong><?=$e($selectedRow['login'])?></strong><div class="small text-muted"><?=((int)$selectedRow['disabled']?'Доступ заблокирован':($selectedRow['open']?'Открытое обращение':'Обращение закрыто'))?></div></div></div><div class="vipv-thread-actions"><?php if($currentUser->hasAccessTo('lhuser','createuser')&&$currentUser->hasAccessTo('lhuser','edituser')):?><a class="btn vipv-card-link" href="<?=$e(erLhcoreClassDesign::baseurl('user/portalaccounts').'?account='.(int)$selectedRow['id'])?>" target="_blank" rel="noopener" title="Открыть карточку клиента в новой вкладке" aria-label="Карточка клиента"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M6 16c0-4 6-4 6 0m3-7h3m-3 4h3"/></svg><span>Карточка клиента</span></a><?php endif;?><?php if($selectedRow['can_close']):?><button type="button" id="vipv-close-chat" class="btn btn-outline-secondary" data-url="<?=$e(erLhcoreClassDesign::baseurl('chat/closechatadmin').'/'.(int)$selectedRow['target'])?>">Закрыть обращение</button><?php endif;?></div></header>
+<?php if($canSeeText&&$currentUser->hasAccessTo('lhuser','edituser')):?><details class="vipv-diagnostics" id="vipv-diagnostics" data-account="<?=(int)$selectedRow['id']?>"><summary>Диагностика клиента <span id="vipv-diag-summary">Проверить</span></summary><div class="vipv-diag-content"><div class="vipv-diag-block"><strong>Подписка</strong><div id="vipv-diag-sub">Ожидание</div></div><div class="vipv-diag-block"><strong>Инфраструктура</strong><div id="vipv-diag-infra">Ожидание</div></div><button type="button" id="vipv-diag-refresh" class="btn btn-sm btn-outline-secondary">Обновить данные</button><small>Статус нод не подтверждает доступность VPN с устройства клиента.</small></div></details><?php endif;?>
 <div class="vipv-history" id="vipv-history"><?php if(!$canSeeText):?><p>Для просмотра используйте штатное окно чата.</p><?php endif;?>
 <?php foreach($messages as $msg):?><div class="vipv-msg <?=((int)$msg['user_id']>0?'op':'')?>" data-message-id="<?=(int)$msg['id']?>" data-message-user="<?=(int)$msg['user_id']?>"><?=$renderMessage($msg)?><small><time data-vipv-ts="<?=(int)$msg['time']?>"><?=$e(date('d.m H:i',(int)$msg['time']))?></time></small></div><?php endforeach;?></div>
 <footer class="p-2 border-top" id="vipv-composer">
@@ -313,11 +327,14 @@ async function refresh(destination=null){
    if(id==='vipv-thread'){
     const composer=current.querySelector('#vipv-composer'), replacement=next.querySelector('#vipv-composer');
     if(composer&&replacement){const before=composer.querySelector('form'),after=replacement.querySelector('form');if(!switching&&before&&after&&before.dataset.chat===after.dataset.chat){replacement.replaceWith(composer);}else if(before&&(before.querySelector('textarea').value||before.querySelector('input[type=file]')?.files.length||uploaded)){status.textContent='Диалог изменился — сохраните черновик и обновите страницу';continue;}}
+    const oldDiag=current.querySelector('#vipv-diagnostics'),newDiag=next.querySelector('#vipv-diagnostics');
+    if(oldDiag&&newDiag&&oldDiag.dataset.account===newDiag.dataset.account)newDiag.replaceWith(oldDiag);
     current.replaceChildren(...next.childNodes);
    }else current.innerHTML=next.innerHTML;
    const fresh=current.querySelector('#vipv-history');if(fresh){fresh.dataset.follow=(switching||near)?'1':'0';if(switching||near)pinBottom(fresh);else fresh.scrollTop=top;}
   }
   root.dataset.client=incoming.dataset.client;
+  diagTick();
   root.dataset.token=incoming.dataset.token;root.dataset.filterMode=incoming.dataset.filterMode;applyFilter();
   markRead();
   const refreshLink=doc.getElementById('vipv-refresh');
@@ -367,6 +384,42 @@ root.addEventListener('click',async e=>{
 const button=document.getElementById('vipv-refresh');button.addEventListener('click',e=>{e.preventDefault();refresh()});
 markRead();
 applyFilter();
+let diagElement=null,diagSeq=0,diagLoaded=0,diagBusy=false;
+const diagLabels={api:'API недоступен',metrics:'Метрики недоступны',offline:'Нода Offline',missing:'Неполные метрики',load:'Высокая нагрузка',ram:'Высокое использование RAM'};
+const diagStatuses={ACTIVE:'Активна',DISABLED:'Отключена',LIMITED:'Лимит исчерпан',EXPIRED:'Истекла'};
+function diagLine(parent,label,value){const p=document.createElement('p');p.textContent=label+': '+(value??'—');parent.append(p)}
+function diagTraffic(n){return typeof n==='number'&&Number.isFinite(n)?(n/1073741824).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ГиБ':'—'}
+function diagDate(n){if(!n)return '—';const d=new Date(n);return Number.isFinite(d.getTime())?d.toLocaleString('ru-RU'):'—'}
+function diagRender(part,data,el){
+ el.replaceChildren();
+ if(!data.linked){el.textContent='Клиент не привязан к Remnawave. Открой карточку клиента.';return}
+ if(!data.configured){el.textContent='Интеграция Vpanel не настроена.';return}
+ if(part==='subscription'){
+  const s=data.subscription;if(!s){el.textContent='Нет данных подписки';return}
+  diagLine(el,'Пользователь',s.username);diagLine(el,'Статус',diagStatuses[s.status]||s.status);diagLine(el,'Действует до',diagDate(s.expires_at));
+  diagLine(el,'Трафик',diagTraffic(s.traffic_used)+' / '+(s.traffic_limit===0?'Без лимита':diagTraffic(s.traffic_limit)));
+  if(typeof s.traffic_limit==='number'&&s.traffic_limit>0&&typeof s.traffic_used==='number')diagLine(el,'Осталось',diagTraffic(Math.max(0,s.traffic_limit-s.traffic_used)));
+  diagLine(el,'Лимит устройств',s.device_limit);diagLine(el,'Проверено',diagDate(s.checked_at*1000));
+ }else{
+  const p=data.panel;if(!p){el.textContent='Панель не найдена в Vpanel.';return}
+  const stale=data.collector_stale||p.stale;
+  diagLine(el,'Панель',p.name);diagLine(el,'API',stale?'Данные устарели':p.status==='ok'?'Доступен':'Недоступен');
+  diagLine(el,'Обновлено',diagDate(p.checked_at));diagLine(el,'Метрики',stale?'Устарели':p.metrics_status==='ok'?'Доступны':p.metrics_status==='unconfigured'?'Не настроены':'Недоступны');
+  if(!stale&&p.status==='ok'){for(const n of p.nodes||[]){const values=[n.status==='ok'?'Online':n.status==='disabled'?'Отключена':n.status==='error'?'Offline':'Нет подтверждения'];if(typeof n.load_ratio==='number')values.push('Load/vCPU '+n.load_ratio.toFixed(2));if(typeof n.ram_percent==='number')values.push('RAM '+n.ram_percent.toFixed(0)+'%');if(typeof n.online==='number')values.push('онлайн '+n.online);diagLine(el,n.name,values.join(' · '))}}
+  for(const e of data.incidents||[])diagLine(el,e.name,diagLabels[e.kind]||'Событие');
+  if(data.incidents_truncated)diagLine(el,'События','Список неполный');
+  if(!stale&&p.status==='ok'&&!data.incidents?.length&&!data.incidents_truncated)diagLine(el,'События','Нет зарегистрированных активных нарушений');
+ }
+}
+async function diagTick(force=false){
+ const d=root.querySelector('#vipv-diagnostics');if(d!==diagElement){diagElement=d;diagSeq++;diagLoaded=0;diagBusy=false}
+ if(!d||!d.open||document.hidden||(!force&&(diagBusy||Date.now()-diagLoaded<30000)))return;
+ const seq=++diagSeq;diagBusy=true;diagLoaded=Date.now();d.querySelector('#vipv-diag-summary').textContent='Обновление…';
+ const results=await Promise.all(['subscription','infrastructure'].map(async part=>{const target=d.querySelector(part==='subscription'?'#vipv-diag-sub':'#vipv-diag-infra');try{const u=new URL(root.dataset.readUrl,location.href);u.searchParams.set('client',d.dataset.account);u.searchParams.set('diagnostics',part);const res=await fetch(u,{credentials:'same-origin',cache:'no-store'});if(!res.ok)throw Error();const data=await res.json();if(seq!==diagSeq||!d.isConnected)return false;diagRender(part,data,target);return !!data.configured&&!!data.linked}catch(e){if(seq===diagSeq&&d.isConnected)target.textContent='Данные недоступны. Переписка работает независимо.';return false}}));
+ if(seq===diagSeq&&d.isConnected){diagBusy=false;d.querySelector('#vipv-diag-summary').textContent=results.every(Boolean)?'Данные получены':'Проверь подключение'}
+}
+root.addEventListener('toggle',e=>{if(e.target.id==='vipv-diagnostics'&&e.target.open)diagTick(true)},true);
+root.addEventListener('click',e=>{if(e.target.closest('#vipv-diag-refresh'))diagTick(true)});
 const timer=setInterval(()=>{if(!root.isConnected){clearInterval(timer);return}refresh()},5000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&root.isConnected)refresh()});
 })();
