@@ -16,8 +16,7 @@ function vipvSupportGet(string $path):array {
     return $data;
 }
 function vipvSupportDiagnostics(PDO $db,int $client,string $part):array {
-    $q=$db->prepare('SELECT l.username,l.user_id,p.origin,p.name FROM vipv_rw_links l JOIN vipv_rw_panels p ON p.id=l.panel_id WHERE l.account_id=?');
-    try{$q->execute([$client]);$link=$q->fetch(PDO::FETCH_ASSOC);}catch(PDOException $e){if((int)($e->errorInfo[1]??0)!==1146)throw $e;$link=false;}
+    try{$q=$db->prepare('SELECT l.username,l.user_id,p.origin,p.name FROM vipv_rw_links l JOIN vipv_rw_panels p ON p.id=l.panel_id WHERE l.account_id=?');$q->execute([$client]);$link=$q->fetch(PDO::FETCH_ASSOC);}catch(PDOException $e){if((int)($e->errorInfo[1]??0)!==1146)throw $e;$link=false;}
     $out=['linked'=>(bool)$link,'configured'=>vipvSupportEnabled()];
     if(!$link)return $out;
     $out['username']=$link['username'];$out['panel_name']=$link['name'];
