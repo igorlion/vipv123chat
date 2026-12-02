@@ -61,7 +61,7 @@ function vipvSupportDiagnostics(PDO $db,int $client,string $part):array {
     $key=$link['panel_key'];
     if($part==='subscription'){
         $s=vipvSupportSubscription($link);
-        $out['subscription']=array_intersect_key($s,array_flip(['checked_at','username','status','expires_at','traffic_limit','traffic_used','device_limit']));
+        $out['subscription']=array_intersect_key($s,array_flip(['checked_at','username','status','expires_at','traffic_limit','traffic_used','device_limit','last_online','last_node','last_node_known']));
     }else{
         $s=vipvSupportGet('/internal/v1/infrastructure');$panel=null;
         foreach($s['panels']??[] as $p)if(($p['panel_key']??null)===$key){if($panel!==null)throw new DomainException('Неоднозначная панель Vpanel.');$panel=$p;}

@@ -151,6 +151,21 @@ body.vipv-inbox-page #menu-rmtoggle{display:none!important}
 .vipv-list-heading{font-size:14px;font-weight:700;padding:16px 12px 4px}
 .vipv-inbox .badge{border-radius:99px;min-width:21px}
 .vipv-toolbar{min-height:40px}
+.vip-content .vipv-toolbar.relocated{display:none!important}
+.vip-content .vipv-thread>header{min-height:52px;padding:8px 14px!important;flex:none}
+.vip-content .vipv-thread>header .vipv-avatar{width:36px;height:36px;flex-basis:36px}
+.vipv-diagnostics#vipv-diagnostics{max-height:none;overflow:visible;padding:6px 12px}
+.vipv-diagnostics[open] .vipv-diag-content{max-height:min(230px,32dvh);overflow-y:auto;overscroll-behavior:contain;align-items:start;padding:6px 0 2px;gap:7px}
+.vipv-diagnostics .vipv-diag-block{padding:7px 9px;border-radius:7px;font-size:12px}
+.vipv-diagnostics .vipv-diag-block p{margin:3px 0;line-height:1.35}
+.vipv-diagnostics .vipv-diag-block p span:first-child{color:var(--vipv-muted);margin-right:5px}
+.vipv-diagnostics .vipv-diag-block p b{font-weight:550}
+.vipv-diagnostics .vipv-diag-block details{margin-top:5px;border-top:1px solid var(--vipv-line);padding-top:4px}
+.vipv-diagnostics .vipv-diag-block details summary{font-weight:550;color:var(--vipv-accent)}
+.vipv-diagnostics .vipv-diag-content small{font-size:10px}
+.vipv-diagnostics .vipv-diag-content button{font-size:11px;padding:4px 8px;min-height:26px}
+@media(max-width:767px){.vipv-diagnostics[open] .vipv-diag-content{max-height:35dvh}.vipv-diagnostics#vipv-diagnostics{padding:5px 9px}}
+
 
 .vipv-client.active{background:var(--vipv-selected);border-color:var(--vipv-line)}
 .vipv-client small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -249,7 +264,7 @@ if(!root||!status)return;
 const viewer=document.getElementById('vipv-image-viewer'),fullImage=document.getElementById('vipv-image-full'),original=document.getElementById('vipv-image-original');
 root.addEventListener('click',e=>{const a=e.target.closest('a.vipv-image-link');if(!a||!viewer?.showModal||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();fullImage.src=a.href;original.href=a.href;viewer.showModal()});
 document.getElementById('vipv-image-close').addEventListener('click',()=>viewer.close());viewer.addEventListener('click',e=>{if(e.target===viewer)viewer.close()});viewer.addEventListener('close',()=>fullImage.removeAttribute('src'));
-const actions=document.getElementById('vip-head-actions');if(actions){for(const id of ['vipv-sound','vipv-desktop-notify','vipv-refresh','vipv-sync-status']){const el=document.getElementById(id);if(el)actions.append(el)}}
+const actions=document.getElementById('vip-head-actions');if(actions){for(const id of ['vipv-sound','vipv-desktop-notify','vipv-refresh','vipv-sync-status']){const el=document.getElementById(id);if(el)actions.append(el)}const toolbar=root.parentElement?.querySelector('.vipv-toolbar')||document.querySelector('.vipv-toolbar');if(toolbar)toolbar.classList.add('relocated')}
 const fmt=new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 const clock=new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit'}), dayFmt=new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric'});
 function localTimes(scope){scope.querySelectorAll('time[data-vipv-ts]').forEach(el=>{const d=new Date(Number(el.dataset.vipvTs)*1000);el.textContent=el.closest('.vipv-msg')||d.toDateString()===new Date().toDateString()?clock.format(d):fmt.format(d)});
@@ -455,11 +470,11 @@ applyFilter();
 let diagElement=null,diagSeq=0,diagLoaded=0,diagBusy=false;
 const diagLabels={api:'API недоступен',metrics:'Метрики недоступны',offline:'Нода Offline',missing:'Неполные метрики',load:'Высокая нагрузка',ram:'Высокое использование RAM'};
 const diagStatuses={ACTIVE:'Активна',DISABLED:'Отключена',LIMITED:'Лимит исчерпан',EXPIRED:'Истекла'};
-function diagLine(parent,label,value){const p=document.createElement('p');p.textContent=label+': '+(value??'—');parent.append(p)}
+function diagLine(parent,label,value){const p=document.createElement('p'),l=document.createElement('span'),v=document.createElement('b');l.textContent=label+':';v.textContent=value??'—';p.append(l,v);parent.append(p)}
 function diagTraffic(n){return typeof n==='number'&&Number.isFinite(n)?(n/1073741824).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ГиБ':'—'}
 function diagDate(n){if(!n)return '—';const d=new Date(n);return Number.isFinite(d.getTime())?d.toLocaleString('ru-RU'):'—'}
 function diagRender(part,data,el){
- el.replaceChildren();
+ const wasExpanded=!!el.querySelector('details[open]');el.replaceChildren();
  if(!data.linked){el.textContent='Клиент не привязан к Remnawave. Открой карточку клиента.';return}
  if(!data.configured){el.textContent='Интеграция Vpanel не настроена.';return}
  if(part==='subscription'){
@@ -467,21 +482,24 @@ function diagRender(part,data,el){
   diagLine(el,'Пользователь',s.username);diagLine(el,'Статус',diagStatuses[s.status]||s.status);diagLine(el,'Действует до',diagDate(s.expires_at));
   diagLine(el,'Трафик',diagTraffic(s.traffic_used)+' / '+(s.traffic_limit===0?'Без лимита':diagTraffic(s.traffic_limit)));
   if(typeof s.traffic_limit==='number'&&s.traffic_limit>0&&typeof s.traffic_used==='number')diagLine(el,'Осталось',diagTraffic(Math.max(0,s.traffic_limit-s.traffic_used)));
-  diagLine(el,'Лимит устройств',s.device_limit);diagLine(el,'Проверено',diagDate(s.checked_at*1000));
+  diagLine(el,'Лимит устройств',s.device_limit===null||s.device_limit===undefined?'Не задан / нет данных':s.device_limit===0?'0 (значение API)':s.device_limit);diagLine(el,'Последнее подключение',s.last_online?diagDate(s.last_online):'Нет данных');diagLine(el,'Последняя нода',s.last_node||(s.last_node_known?'Нода не найдена в мониторинге':'Нет данных'));
  }else{
   const p=data.panel;if(!p){el.textContent='Панель не найдена в Vpanel.';return}
   const stale=data.collector_stale||p.stale;
   diagLine(el,'Панель',p.name);diagLine(el,'API',stale?'Данные устарели':p.status==='ok'?'Доступен':'Недоступен');
-  diagLine(el,'Обновлено',diagDate(p.checked_at));diagLine(el,'Метрики',stale?'Устарели':p.metrics_status==='ok'?'Доступны':p.metrics_status==='unconfigured'?'Не настроены':'Недоступны');
-  if(!stale&&p.status==='ok'){for(const n of p.nodes||[]){const values=[n.status==='ok'?'Online':n.status==='disabled'?'Отключена':n.status==='error'?'Offline':'Нет подтверждения'];if(typeof n.load_ratio==='number')values.push('Load/vCPU '+n.load_ratio.toFixed(2));if(typeof n.ram_percent==='number')values.push('RAM '+n.ram_percent.toFixed(0)+'%');if(typeof n.online==='number')values.push('онлайн '+n.online);diagLine(el,n.name,values.join(' · '))}}
-  for(const e of data.incidents||[])diagLine(el,e.name,diagLabels[e.kind]||'Событие');
-  if(data.incidents_truncated)diagLine(el,'События','Список неполный');
-  if(!stale&&p.status==='ok'&&!data.incidents?.length&&!data.incidents_truncated)diagLine(el,'События','Нет зарегистрированных активных нарушений');
+  diagLine(el,'Метрики',stale?'Устарели':p.metrics_status==='ok'?'Доступны':p.metrics_status==='unconfigured'?'Не настроены':'Недоступны');
+  const nodes=p.nodes||[],online=nodes.filter(n=>n.status==='ok').length;
+  diagLine(el,'Ноды панели',stale?'Данные устарели':online+' / '+nodes.length+' Online');
+  diagLine(el,'События',data.incidents_truncated?'Список неполный':stale?'Нет свежих данных':String((data.incidents||[]).length));
+  const detail=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Подробнее о нодах';detail.open=wasExpanded;detail.append(summary);
+  if(!stale&&p.status==='ok'){for(const n of nodes){const values=[n.status==='ok'?'Online':n.status==='disabled'?'Отключена':n.status==='error'?'Offline':'Нет подтверждения'];if(typeof n.load_ratio==='number')values.push('Load/vCPU '+n.load_ratio.toFixed(2));if(typeof n.ram_percent==='number')values.push('RAM '+n.ram_percent.toFixed(0)+'%');if(typeof n.online==='number')values.push('онлайн '+n.online);diagLine(detail,n.name,values.join(' · '))}}
+  for(const e of data.incidents||[])diagLine(detail,e.name,diagLabels[e.kind]||'Событие');
+  diagLine(detail,'Обновлено',diagDate(p.checked_at));el.append(detail);
  }
 }
 async function diagTick(force=false){
  const d=root.querySelector('#vipv-diagnostics');if(d!==diagElement){diagElement=d;diagSeq++;diagLoaded=0;diagBusy=false}
- if(!d||!d.open||document.hidden||(!force&&(diagBusy||Date.now()-diagLoaded<30000)))return;
+ if(!d||!d.open||document.hidden||diagBusy||(!force&&Date.now()-diagLoaded<30000))return;
  const seq=++diagSeq;diagBusy=true;diagLoaded=Date.now();d.querySelector('#vipv-diag-summary').textContent='Обновление…';
  const results=await Promise.all(['subscription','infrastructure'].map(async part=>{const target=d.querySelector(part==='subscription'?'#vipv-diag-sub':'#vipv-diag-infra');try{const u=new URL(root.dataset.readUrl,location.href);u.searchParams.set('client',d.dataset.account);u.searchParams.set('diagnostics',part);const res=await fetch(u,{credentials:'same-origin',cache:'no-store'});if(!res.ok)throw Error();const data=await res.json();if(seq!==diagSeq||!d.isConnected)return false;diagRender(part,data,target);return !!data.configured&&!!data.linked}catch(e){if(seq===diagSeq&&d.isConnected)target.textContent='Данные недоступны. Переписка работает независимо.';return false}}));
  if(seq===diagSeq&&d.isConnected){diagBusy=false;d.querySelector('#vipv-diag-summary').textContent=results.every(Boolean)?'Данные получены':'Проверь подключение'}
