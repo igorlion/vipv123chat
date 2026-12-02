@@ -187,17 +187,17 @@ function render(){
 }
 async function load(all=false){
  if(busy||offset===null)return;
- const seq=generation;busy=true;controller=new AbortController();render();
+ const seq=generation;let failure=false;busy=true;controller=new AbortController();render();
  try{
   do{
-   const url=new URL(input.form.action,location.href);url.searchParams.set('directory','1');url.searchParams.set('panel',panel.value);url.searchParams.set('offset',String(offset));
-   const res=await fetch(url,{credentials:'same-origin',cache:'no-store',signal:controller.signal});const data=await res.json();
+   const url=new URL(input.form.getAttribute('action'),location.href);url.searchParams.set('directory','1');url.searchParams.set('panel',panel.value);url.searchParams.set('offset',String(offset));
+   const res=await fetch(url,{credentials:'same-origin',cache:'no-store',signal:controller.signal,headers:{'Accept':'application/json'}});const raw=await res.text();let data;try{data=JSON.parse(raw)}catch(e){throw Error('Сервер вернул не JSON (HTTP '+res.status+'). Обновите страницу и повторите.');}
    if(seq!==generation)return;if(!res.ok||!Array.isArray(data.users))throw Error(data.error||'Не удалось загрузить список');
    const known=new Set(rows.map(u=>u.username));for(const u of data.users)if(typeof u.username==='string'&&!known.has(u.username)){rows.push(u);known.add(u.username)}
    total=data.total;const next=data.next_offset;if(next!==null&&(!Number.isInteger(next)||next<=offset))throw Error('Ошибка пагинации');offset=next;render();
   }while(all&&offset!==null&&seq===generation&&modal.open);
- }catch(e){if(seq===generation&&e.name!=='AbortError'){status.textContent=e.message;more.hidden=false}}
- finally{if(seq===generation){busy=false;more.disabled=false;if(offset===null)render();else if(!status.textContent.includes('Не удалось')&&!status.textContent.includes('Токен')&&!status.textContent.includes('Ошибка'))render();if(search.value.trim()&&offset!==null&&modal.open&&!all)load(true)}}
+ }catch(e){failure=true;if(seq===generation&&e.name!=='AbortError'){status.textContent=e.message;more.hidden=false}}
+ finally{if(seq===generation){busy=false;more.disabled=false;if(!failure){render();if(search.value.trim()&&offset!==null&&modal.open&&!all)load(true)}}}
 }
 document.getElementById('vipv-open-picker').addEventListener('click',()=>{if(!panel.value){panel.reportValidity();return}generation++;controller?.abort();rows=[];offset=0;total=0;busy=false;search.value='';modal.showModal();load();search.focus()});
 document.getElementById('vipv-picker-close').addEventListener('click',()=>modal.close());
