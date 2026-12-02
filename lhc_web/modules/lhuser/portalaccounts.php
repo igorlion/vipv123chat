@@ -5,11 +5,8 @@ if (!$currentUser->isLogged() || (int)$currentUser->getUserID() !== 1 || !$curre
 }
 require_once __DIR__.'/../../lib/vipv/accounts.php';
 header('Cache-Control: no-store');
-require_once __DIR__.'/../../lib/vipv/remnawave.php';
-$rwPanels=[];$rwFound=null;$rwCurrent=null;$rwError='';$rwLink=null;$rwPanelId=0;$rwUsername='';
-function vipvRwLinks(PDO $db):void {$db->exec('CREATE TABLE IF NOT EXISTS vipv_rw_links (account_id BIGINT UNSIGNED PRIMARY KEY,panel_id BIGINT UNSIGNED NOT NULL,user_id BIGINT UNSIGNED NOT NULL,username VARCHAR(255) NOT NULL, UNIQUE KEY rw_unique(panel_id,user_id), FOREIGN KEY(account_id) REFERENCES vipv_portal_accounts(id) ON DELETE CASCADE, FOREIGN KEY(panel_id) REFERENCES vipv_rw_panels(id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');}
-function vipvRwPanel(PDO $db,int $id):array {$q=$db->prepare('SELECT * FROM vipv_rw_panels WHERE id=?');$q->execute([$id]);$p=$q->fetch(PDO::FETCH_ASSOC);if(!$p)throw new DomainException('Панель не найдена.');return $p;}
-function vipvRwId(array $u):int {$id=filter_var($u['id']??$u['userId']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);if(!$id)throw new DomainException('API не вернул числовой ID пользователя.');return $id;}
+require_once __DIR__.'/../../lib/vipv/support.php';
+$rwPanels=[];$rwFound=null;$rwCurrent=null;$rwError='';$rwLink=null;$rwPanelId='';$rwUsername='';
 $escape=static fn($s)=>htmlspecialchars((string)$s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
 $url=erLhcoreClassDesign::baseurl('user/portalaccounts');
 $error='';$inboxUrl=erLhcoreClassDesign::baseurl('chat/portalinbox');
@@ -47,22 +44,26 @@ try {
                 if($cardId!==$id)throw new DomainException('Откройте карточку клиента.');
                 $q=$db->prepare('SELECT id FROM vipv_portal_accounts WHERE id=?');$q->execute([$id]);if(!$q->fetchColumn())throw new DomainException('Клиент не найден.');
                 try{
-                    vipvRwLinks($db);
+                    vipvSupportLinkSchema($db);
                     if($action==='rw_unbind'){
-                        $q=$db->prepare('DELETE FROM vipv_rw_links WHERE account_id=?');$q->execute([$id]);header('Location: '.$url.'?account='.$id.'&saved=1',true,303);exit;
+                        $db->beginTransaction();try{vipvSupportUnbind($db,$id);$db->commit();}catch(Throwable $e){$db->rollBack();throw $e;}
+                        header('Location: '.$url.'?account='.$id.'&saved=1',true,303);exit;
                     }
-                    $rwPanelId=(int)($_POST['panel_id']??0);$panel=vipvRwPanel($db,$rwPanelId);
+                    $rwPanelId=is_string($_POST['panel_id']??null)?$_POST['panel_id']:'';
                     $rwUsername=is_string($_POST['rw_username']??null)?trim($_POST['rw_username']):'';
-                    if($action==='rw_search'){
-                        if(!preg_match('/^[a-zA-Z0-9_.-]{1,128}$/D',$rwUsername))throw new DomainException('Укажите username Remnawave.');
-                        $rwFound=vipvPanelGet($panel,'/api/users/by-username/'.rawurlencode($rwUsername));vipvRwId($rwFound);
-                    }else{
-                        $uid=filter_var($_POST['rw_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
-                        if(!$uid)throw new DomainException('Сначала найдите пользователя.');
-                        $u=vipvPanelGet($panel,'/api/users/'.$uid);
-                        if(vipvRwId($u)!==$uid||!is_string($u['username']??null)||$u['username']!==$rwUsername)throw new DomainException('Данные пользователя изменились. Повторите поиск.');
-                        $q=$db->prepare('INSERT INTO vipv_rw_links(account_id,panel_id,user_id,username) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE account_id=IF(account_id=VALUES(account_id),account_id,NULL),panel_id=VALUES(panel_id),user_id=VALUES(user_id),username=VALUES(username)');
-                        $q->execute([$id,$rwPanelId,$uid,$u['username']]);header('Location: '.$url.'?account='.$id.'&saved=1',true,303);exit;
+                    $u=vipvSupportLookup($rwPanelId,$rwUsername);
+                    if($action==='rw_search'){$rwFound=$u;}
+                    else{
+                        if(!is_string($_POST['rw_id']??null)||$u['identity']!==$_POST['rw_id'])throw new DomainException('Данные пользователя изменились. Повторите поиск.');
+                        $db->beginTransaction();
+                        try{
+                            $q=$db->prepare('SELECT id FROM vipv_portal_accounts WHERE id=? FOR UPDATE');$q->execute([$id]);if(!$q->fetchColumn())throw new DomainException('Клиент не найден.');
+                            $q=$db->prepare('DELETE FROM vipv_support_links WHERE account_id=?');$q->execute([$id]);
+                            $q=$db->prepare('INSERT INTO vipv_support_links(account_id,panel_key,identity,username,panel_name) VALUES (?,?,?,?,?)');
+                            $q->execute([$id,$rwPanelId,$u['identity'],$u['username'],$u['panel_name']]);
+                            $db->commit();
+                        }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+                        header('Location: '.$url.'?account='.$id.'&saved=1',true,303);exit;
                     }
                 }catch(DomainException $ex){$rwError=$ex->getMessage();}catch(Throwable $ex){$rwError='Не удалось выполнить операцию. Возможно, пользователь уже связан с другим аккаунтом.';error_log('vipv rw link: '.get_class($ex));}
             } elseif ($action==='details') {
@@ -131,10 +132,11 @@ if(isset($db)) {
 }
 if($cardId&&$rows&&isset($db)){
     try{
-        $rwPanels=$db->query('SELECT id,name FROM vipv_rw_panels ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
-        vipvRwLinks($db);$q=$db->prepare('SELECT * FROM vipv_rw_links WHERE account_id=?');$q->execute([$cardId]);$rwLink=$q->fetch(PDO::FETCH_ASSOC);
-        if($rwLink&&isset($_GET['rw_refresh'])){$rwCurrent=vipvPanelGet(vipvRwPanel($db,(int)$rwLink['panel_id']),'/api/users/'.(int)$rwLink['user_id']);if(vipvRwId($rwCurrent)!==(int)$rwLink['user_id']){$rwCurrent=null;throw new DomainException('ID пользователя не совпадает.');}}
-    }catch(Throwable $ex){if(!$rwError)$rwError=$ex instanceof DomainException?$ex->getMessage():'Сначала добавьте панель в настройках.';}
+        $rwLink=vipvSupportLink($db,$cardId);
+        if($rwLink&&isset($_GET['rw_refresh']))$rwCurrent=vipvSupportSubscription($rwLink);
+        if(!$rwLink)$rwPanels=vipvSupportGet('/internal/v1/panels')['panels']??[];
+        if(!$rwLink&&!$rwPanels&&!$rwError)$rwError='В Vpanel нет доступных настроенных панелей.';
+    }catch(Throwable $ex){if(!$rwError)$rwError=$ex instanceof DomainException?$ex->getMessage():'Не удалось получить данные Vpanel.';}
 }
 $token=$escape($currentUser->getCSFRToken());
 $actionUrl=$url.($cardId?'?account='.$cardId:'');
@@ -151,14 +153,14 @@ ob_start();
 <div><label for="display-name">Имя клиента</label><input class="form-control" id="display-name" name="display_name" maxlength="120" value="<?=$escape($cardMeta['display_name'])?>" placeholder="Необязательно"></div>
 <div><label for="client-notes">Заметки администратора</label><textarea class="form-control" id="client-notes" name="notes" maxlength="2000" placeholder="Внутренние заметки"><?=$escape($cardMeta['notes'])?></textarea></div>
 <button class="btn btn-primary">Сохранить карточку</button></form></div>
-<div class="card"><h2>Remnawave</h2><p class="small text-muted">Username VPN не зависит от логина поддержки.</p>
+<div class="card"><h2>Remnawave</h2><p class="small text-muted">Панели и подписки получаем из Vpanel. Username VPN не зависит от логина поддержки.</p>
 <?php if($rwError):?><p class="alert"><?=$escape($rwError)?></p><?php endif;?>
-<?php if($rwLink):?><p>Привязан: <strong><?=$escape($rwLink['username'])?></strong> · ID <?=(int)$rwLink['user_id']?></p><p><a class="btn" href="<?=$escape($actionUrl.'&rw_refresh=1')?>">Обновить данные подписки</a></p>
-<?php if($rwCurrent):?><div class="card-meta"><?php foreach(['status'=>'Статус','expireAt'=>'Действует до','hwidDeviceLimit'=>'Лимит устройств','trafficLimitBytes'=>'Лимит трафика (байт)'] as $key=>$label):?><div><label><?=$escape($label)?></label><?=$escape(is_scalar($rwCurrent[$key]??null)?$rwCurrent[$key]:'—')?></div><?php endforeach;?><div><label>Использовано (байт)</label><?=$escape(is_numeric($rwCurrent['userTraffic']['usedTrafficBytes']??$rwCurrent['usedTrafficBytes']??null)?($rwCurrent['userTraffic']['usedTrafficBytes']??$rwCurrent['usedTrafficBytes']):'—')?></div></div><?php endif;?>
+<?php if($rwLink):?><p>Привязан: <strong><?=$escape($rwLink['username'])?></strong> · ID <?=$escape($rwLink['identity'])?> · <?=$escape($rwLink['panel_name'])?></p><p><a class="btn" href="<?=$escape($actionUrl.'&rw_refresh=1')?>">Обновить данные подписки</a></p>
+<?php if($rwCurrent):?><div class="card-meta"><?php foreach(['status'=>'Статус','expires_at'=>'Действует до','device_limit'=>'Лимит устройств','traffic_limit'=>'Лимит трафика (байт)'] as $key=>$label):?><div><label><?=$escape($label)?></label><?=$escape(is_scalar($rwCurrent[$key]??null)?$rwCurrent[$key]:'—')?></div><?php endforeach;?><div><label>Использовано (байт)</label><?=$escape(is_numeric($rwCurrent['traffic_used']??null)?$rwCurrent['traffic_used']:'—')?></div></div><?php endif;?>
 <form method="post" action="<?=$escape($actionUrl)?>" onsubmit="return confirm('Отвязать пользователя? Подписка VPN не изменится.')"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="id" value="<?=$cardId?>"><button class="btn" name="action" value="rw_unbind">Отвязать</button></form>
 <?php else:?>
-<form method="post" class="card-fields" action="<?=$escape($actionUrl)?>"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="id" value="<?=$cardId?>"><div><label>Панель</label><select class="form-control" name="panel_id" required><option value="">Выбрать панель</option><?php foreach($rwPanels as $panel):?><option value="<?=(int)$panel['id']?>" <?=((int)$panel['id']===$rwPanelId?'selected':'')?>><?=$escape($panel['name'])?></option><?php endforeach;?></select></div><div><label>Username Remnawave</label><input class="form-control" name="rw_username" required maxlength="128" value="<?=$escape($rwUsername)?>"></div><button class="btn" name="action" value="rw_search">Найти пользователя</button></form>
-<?php if($rwFound):?><hr><p>Найден: <strong><?=$escape($rwFound['username']??'')?></strong> · ID <?=vipvRwId($rwFound)?> · <?=$escape($rwFound['status']??'')?></p><form method="post" action="<?=$escape($actionUrl)?>"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="id" value="<?=$cardId?>"><input type="hidden" name="panel_id" value="<?=$rwPanelId?>"><input type="hidden" name="rw_id" value="<?=vipvRwId($rwFound)?>"><input type="hidden" name="rw_username" value="<?=$escape($rwFound['username']??'')?>"><button class="btn btn-primary" name="action" value="rw_bind">Привязать пользователя</button></form><?php endif;?>
+<form method="post" class="card-fields" action="<?=$escape($actionUrl)?>"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="id" value="<?=$cardId?>"><div><label>Панель</label><select class="form-control" name="panel_id" required><option value="">Выбрать панель</option><?php foreach($rwPanels as $panel):?><option value="<?=$escape($panel['panel_key'])?>" <?=($panel['panel_key']===$rwPanelId?'selected':'')?>><?=$escape($panel['name'])?></option><?php endforeach;?></select></div><div><label>Username Remnawave</label><input class="form-control" name="rw_username" required maxlength="128" value="<?=$escape($rwUsername)?>"></div><button class="btn" name="action" value="rw_search">Найти пользователя</button></form>
+<?php if($rwFound):?><hr><p>Найден: <strong><?=$escape($rwFound['username']??'')?></strong> · ID <?=$escape($rwFound['identity'])?> · <?=$escape($rwFound['status']??'')?></p><form method="post" action="<?=$escape($actionUrl)?>"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="id" value="<?=$cardId?>"><input type="hidden" name="panel_id" value="<?=$escape($rwPanelId)?>"><input type="hidden" name="rw_id" value="<?=$escape($rwFound['identity'])?>"><input type="hidden" name="rw_username" value="<?=$escape($rwFound['username']??'')?>"><button class="btn btn-primary" name="action" value="rw_bind">Привязать пользователя</button></form><?php endif;?>
 <?php endif;?></div><?php endif;?>
 <?php else:?><p class="account-intro">Доступ к поддержке не зависит от срока подписки VPN. Блокировка не удаляет переписку.</p><p class="small text-muted">Пароль: 8–72 латинских букв и цифр, минимум одна заглавная буква и одна цифра, без спецсимволов. Скопируй новый пароль до сохранения: после сохранения посмотреть его невозможно.</p><div id="vipv-password-status" role="status" class="small text-muted mb-2"></div>
 <?php if($error!==''): ?><div class="alert alert-danger"><?=$escape($error)?></div><?php elseif(isset($_GET['saved'])): ?><div class="alert alert-success">Изменения сохранены.</div><?php endif; ?>
