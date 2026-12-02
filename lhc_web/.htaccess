@@ -18,6 +18,13 @@ RewriteEngine On
 RewriteCond %{HTTP:Authorization} ^(.*)
 RewriteRule .* - [e=HTTP_AUTHORIZATION:%1]
 
+# Public entry points for the custom support portal.
+# Temporary redirects preserve compatibility with existing URLs and login routes.
+RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+RewriteRule ^$ /portal.php [R=302,L,QSD]
+RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+RewriteRule ^admin/?$ /index.php/site_admin/chat/portalinbox [R=302,L,QSD]
+
 # No directory listings
 Options -Indexes
 
