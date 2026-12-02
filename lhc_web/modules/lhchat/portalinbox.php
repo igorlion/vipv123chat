@@ -376,6 +376,35 @@ root.addEventListener('input',e=>{if(e.target.id==='vipv-reply-text')fitReply()}
 root.addEventListener('change',e=>{if(e.target.id==='vipv-attachment'){uploaded=null;previewFile()}});
 root.addEventListener('click',e=>{if(e.target.closest('.vipv-remove-file')&&!sending){const file=root.querySelector('#vipv-attachment');if(file){file.value='';uploaded=null;previewFile()}}if(e.target.closest('.vipv-diag-open')){const d=root.querySelector('#vipv-diagnostics');if(d)d.open=true;const menu=root.querySelector('.vipv-thread-menu');if(menu)menu.open=false}});
 fitReply();
+async function compressAttachment(file){
+    if(!['image/jpeg','image/png'].includes(file.type))return file;
+    let url=null,img=null,canvas=null;
+    try{
+        url=URL.createObjectURL(file);
+        img=new Image();
+        await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=url});
+        const w=img.naturalWidth,h=img.naturalHeight;
+        if(!w||!h||w*h>40000000||Math.max(w,h)>12000)return file;
+        const ratio=Math.min(1,1920/Math.max(w,h));
+        if(ratio===1&&file.size<=256*1024)return file;
+        canvas=document.createElement('canvas');
+        canvas.width=Math.max(1,Math.round(w*ratio));canvas.height=Math.max(1,Math.round(h*ratio));
+        const ctx=canvas.getContext('2d',{alpha:file.type==='image/png'});
+        if(!ctx)return file;
+        ctx.drawImage(img,0,0,canvas.width,canvas.height);
+        const encode=(c,type,quality)=>new Promise(resolve=>c.toBlob(resolve,type,quality));
+        let best=null;
+        if(file.type==='image/png')best=await encode(canvas,'image/png');
+        // Flatten transparency only for the JPEG candidate.
+        ctx.globalCompositeOperation='destination-over';ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+        const jpeg=await encode(canvas,'image/jpeg',.82);
+        if(jpeg?.type==='image/jpeg'&&(!best||jpeg.size<best.size))best=jpeg;
+        if(!best||!['image/png','image/jpeg'].includes(best.type)||!best.size)return file;
+        if(ratio===1&&best.size>=file.size)return file;
+        return new File([best],best.type==='image/png'?'screenshot.png':'photo.jpg',{type:best.type});
+    }catch{return file}
+    finally{if(url)URL.revokeObjectURL(url);if(canvas){canvas.width=1;canvas.height=1}}
+}
 root.addEventListener('submit',async e=>{
  const form=e.target;if(form.id!=='vipv-reply')return;e.preventDefault();if(sending||busy){return}
  const input=form.querySelector('textarea'), attachment=form.querySelector('input[type=file]'), file=attachment?.files[0], notice=form.querySelector('#vipv-send-status'), button=form.querySelector('button[type=submit]');
@@ -385,8 +414,12 @@ root.addEventListener('submit',async e=>{
  try{
   if(file){
    if(!uploaded||uploaded.file!==file||uploaded.chat!==form.dataset.chat){
-    const payload=new FormData();payload.append('files[]',file,file.type==='image/png'?'screenshot.png':'screenshot.jpg');
-    const res=await fetch(form.dataset.upload,{method:'POST',body:payload,credentials:'same-origin',headers:{'X-CSRFToken':form.dataset.token}});
+    notice.textContent='Сжатие изображения…';
+    const prepared=await compressAttachment(file);
+    if(prepared.size>20*1024*1024)throw Error('Изображение превышает 20 МБ после сжатия');
+    notice.textContent='Отправка…';
+    const payload=new FormData();payload.append('files[]',prepared,prepared.type==='image/png'?'screenshot.png':'screenshot.jpg');
+    const res=await fetch(form.dataset.upload,{method:'POST',body:payload,credentials:'same-origin',headers:{'X-CSRFToken':form.dataset.token,'X-VIPV-Upload':'1'}});
     const data=await res.json();
     if(!res.ok||String(data.error)!=='false'||!/^\[file=\d+_[a-f0-9]{32}(?:_img)?\]$/.test(data.msg||''))throw Error(data.error_msg||'Не удалось загрузить изображение');
     uploaded={file,chat:form.dataset.chat,token:data.msg};
