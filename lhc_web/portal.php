@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 // Local development prototype. No public registration or chat access yet.
 require_once __DIR__.'/lib/vipv/accounts.php';
+require_once __DIR__.'/lib/vipv/attachments.php';
 function esc(string $value): string {
     return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
@@ -115,20 +116,6 @@ function portalSend(int $accountId, string $message, ?array $upload = null): voi
     }
 }
 // Only local raster files belonging to the exact conversation are eligible.
-function portalImagePath($file): ?string {
-    if (!is_object($file) || (int)$file->tmp !== 0 || !in_array($file->type,['image/png','image/jpeg'],true)) return null;
-    $chatId = (int)$file->chat_id;
-    if ($chatId <= 0) return null;
-    if ((int)$file->user_id === 0) {
-        if ($file->file_path !== 'var/storage/vipv/'.$chatId.'/' || !preg_match('/^[a-f0-9]{48}\.bin$/D',$file->name)) return null;
-    } elseif ((int)$file->user_id > 0) {
-        if (!preg_match('~^var/storage/[0-9]{4}y/[0-9]{2}/[0-9]{2}/'.$chatId.'/$~D',$file->file_path) || basename($file->name) !== $file->name) return null;
-    } else return null;
-    $base = realpath(__DIR__.'/var/storage');
-    $path = realpath(__DIR__.'/'.$file->file_path.$file->name);
-    if (!$base || !$path || !str_starts_with($path,$base.DIRECTORY_SEPARATOR) || !is_file($path)) return null;
-    return $path;
-}
 function portalHistory(int $accountId): array {
     $db = portalChatDb();
     $q = $db->prepare('SELECT m.id,m.msg,m.user_id,m.time,m.chat_id FROM lh_msg m INNER JOIN vipv_portal_chats p ON p.chat_id=m.chat_id WHERE p.account_id=? AND m.user_id>=0 AND (COALESCE(m.meta_msg,\'\')=\'\' OR CASE WHEN JSON_VALID(m.meta_msg) THEN JSON_EXTRACT(m.meta_msg,\'$.content.whisper\') IS NULL ELSE 0 END) ORDER BY m.id DESC LIMIT 200');
@@ -236,7 +223,7 @@ if (isset($_GET['history']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
     $accountId = (int)$_SESSION['account_id'];
     session_write_close();
     try { echo json_encode(['messages'=>portalHistory($accountId)], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE); }
-    catch (Throwable $e) { http_response_code(503); echo '{}'; }
+    catch (Throwable $e) { error_log('vipv portal history: '.get_class($e).' at '.basename($e->getFile()).':'.$e->getLine()); http_response_code(503); echo '{}'; }
     exit;
 }
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -258,6 +245,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     if (!is_string($_POST['csrf'] ?? null) || !hash_equals($_SESSION['csrf'], $_POST['csrf'])) {
         http_response_code(403); exit('Invalid request');
+    }
+    if (($_POST['action'] ?? '') === 'delete-attachment') {
+        header('Content-Type: application/json; charset=UTF-8');
+        if (!isset($_SESSION['account_id'])) {http_response_code(403);echo '{"ok":false}';exit;}
+        $message=filter_var($_POST['message_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+        $file=filter_var($_POST['file_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+        if(!$message||!$file){http_response_code(400);echo '{"ok":false}';exit;}
+        try{$clean=vipvDeleteAttachment(portalDb(),(int)$_SESSION['account_id'],$message,$file,true,(int)$_SESSION['auth_version']);echo json_encode(['ok'=>true,'cleanup'=>$clean]);}
+        catch(DomainException $ex){http_response_code(403);echo '{"ok":false}';}
+        catch(Throwable $ex){error_log('vipv delete attachment: '.get_class($ex));http_response_code(503);echo '{"ok":false}';}
+        exit;
     }
     if (($_POST['action'] ?? '') === 'change-password') {
         if (!isset($_SESSION['account_id'])) {http_response_code(403);exit;}
@@ -441,6 +439,17 @@ body{background:radial-gradient(ellipse at bottom left,#477ae51a,transparent 55%
  
 .client-menu{position:relative;flex:none}.client-menu summary{list-style:none;cursor:pointer;font-size:26px;padding:0 12px;color:var(--text)}.client-menu summary::-webkit-details-marker{display:none}.client-menu-body{position:absolute;right:0;top:100%;z-index:20;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;width:215px;box-shadow:0 8px 24px #0003}.client-menu-body .theme-switch{order:2;width:100%;justify-content:space-between}.attachment-preview{display:flex;align-items:center;gap:8px;margin-bottom:6px;min-width:0}.attachment-preview[hidden]{display:none}.attachment-preview img{width:48px;height:48px;object-fit:cover;border-radius:6px}.attachment-preview span{flex:1;margin:0}.attachment-preview button{background:transparent;color:var(--muted);font-size:22px;padding:4px 10px}
 @media(max-width:780px){.top{flex-wrap:nowrap;min-height:0;padding:calc(7px + env(safe-area-inset-top)) 12px 7px}.support-head{display:none}.history{padding:10px;gap:6px}.bubble{padding:6px 9px;border-radius:12px}.bottom{padding:7px 10px max(7px,env(safe-area-inset-bottom))}.composer textarea{min-height:40px;height:40px;padding:8px 10px;font-size:16px}.composer .icon-action{height:40px}.top .theme-switch{order:2}}
+
+/* Messenger layout: avoid intrinsic image sizes and inherited preformatted whitespace. */
+.history{background:var(--bg);gap:5px;padding:12px clamp(10px,3vw,32px)}
+.bubble{white-space:normal;display:flex;flex-direction:column;align-items:flex-start;width:fit-content;max-width:min(82%,420px);padding:6px 9px;border-radius:13px 13px 13px 4px;background:var(--panel);box-shadow:0 1px 2px #0001}
+.mine{background:var(--out);border-radius:13px 13px 4px 13px}
+.message-text{white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}.message-text:empty{display:none}
+.bubble a{display:block;max-width:100%;width:fit-content;line-height:0}
+.bubble img{display:block;width:auto;height:auto;max-width:100%;max-height:210px;object-fit:contain;margin:0;border-radius:8px}
+.bubble small{align-self:flex-end;margin:2px 0 0;font-size:10px;line-height:1.2}
+.attachment-delete{align-self:flex-end;background:transparent;color:var(--muted);font-size:11px;padding:5px 0;border-radius:0}
+@media(max-width:780px){.top{padding:calc(4px + env(safe-area-inset-top)) 12px 4px;gap:8px}.top .avatar{width:32px;height:32px}.heading strong{font-size:16px;line-height:1.2}.heading small{font-size:11px}.heading .status{font-size:11px;line-height:1.2}.history{padding:8px 10px}.bubble{max-width:80%;font-size:14px}.bubble img{max-height:190px}.bottom{padding:6px 8px max(6px,env(safe-area-inset-bottom))}.composer{gap:6px}.composer textarea{min-height:36px;height:36px;max-height:116px;padding:7px 10px;border-radius:18px;line-height:20px}.composer .icon-action{height:36px;width:36px;flex-basis:36px;border-radius:50%}.composer .attach{border:0}.date-divider{margin:4px 0;font-size:11px}}
 </style></head><body>
 <script nonce="<?=esc($nonce)?>">
 if(window.isSecureContext&&'serviceWorker' in navigator){navigator.serviceWorker.register('/vipv-client-sw.js',{scope:'/portal.php'}).catch(()=>{})}
@@ -463,8 +472,8 @@ if(window.isSecureContext&&'serviceWorker' in navigator){navigator.serviceWorker
 <?php if ($error !== ''): ?><p class="error" role="alert"><?=esc($error)?></p><?php endif; ?>
 <aside class="client-rail"><div class="client-profile"><div class="avatar" aria-hidden="true"><?=esc(strtoupper(substr($_SESSION['login'],0,1)))?></div><div><strong>Мой аккаунт</strong><small><?=esc($_SESSION['login'])?></small></div></div><a class="rail-link" href="/portal.php" aria-current="page">Поддержка</a><div class="support-note"><div class="avatar" aria-hidden="true">П</div><strong>Поддержка клиентов</strong><p>Поможем с настройкой, подключением и вопросами по сервису.</p></div></aside><section class="client-chat"><header class="support-head"><div class="avatar" aria-hidden="true">П</div><div><strong>Поддержка</strong><small>Служба помощи</small></div></header><div class="history" id="history" role="log" aria-label="Переписка">
 <?php if (!$history): ?><p class="empty">Напишите нам. Ответ появится здесь.</p><?php endif; ?>
-<?php foreach ($history as $m): ?><div class="bubble <?=((int)$m['user_id']===0?'mine':'')?>" data-id="<?=(int)$m['id']?>"><span><?=esc((string)$m['msg'])?></span><?php if ($m['image']): ?><a href="/portal.php?image=<?=(int)$m['image']?>" target="_blank" rel="noopener"><img src="/portal.php?image=<?=(int)$m['image']?>" alt="Скриншот" loading="lazy"></a><?php endif; ?><small><time data-ts="<?=(int)$m['time']?>"><?=esc(gmdate('d.m H:i',(int)$m['time']))?> UTC</time></small></div><?php endforeach; ?>
-</div><footer class="bottom"><form method="post" enctype="multipart/form-data" id="composer"><div id="attachment-preview" class="attachment-preview" hidden><img id="attachment-thumb" alt="Вложение"><span id="attachment-name" class="attachment-name" role="status"></span><button type="button" id="attachment-remove" aria-label="Удалить вложение">×</button></div><div class="composer"><label class="attach icon-action" title="Прикрепить скриншот (до 20 МБ)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5 11.4 21a6 6 0 0 1-8.5-8.5L14 1.5a4 4 0 0 1 5.7 5.7L8.6 18.3a2 2 0 0 1-2.8-2.8L16 5.3"/></svg><input type="file" name="screenshot" id="screenshot" accept="image/png,image/jpeg" aria-label="Прикрепить скриншот"></label><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="send"><textarea name="message" id="message" rows="2" maxlength="500" placeholder="Написать сообщение…" aria-label="Сообщение"><?=esc($error !== '' && isset($message) ? $message : '')?></textarea><button id="send" class="icon-action" aria-label="Отправить" title="Отправить"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4 20-7Z M22 2 11 13"/></svg></button></div></form><small class="hint">Enter — отправить · Shift+Enter — новая строка</small></footer></section></main><dialog id="image-viewer" aria-label="Просмотр скриншота"><button type="button" id="close-image" aria-label="Закрыть" title="Закрыть">×</button><img id="full-image" alt="Скриншот"><a id="original-image" target="_blank" rel="noopener">Открыть оригинал</a></dialog>
+<?php foreach ($history as $m): ?><div class="bubble <?=((int)$m['user_id']===0?'mine':'')?>" data-id="<?=(int)$m['id']?>"><span class="message-text"><?=esc((string)$m['msg'])?></span><?php if ($m['image']): ?><a href="/portal.php?image=<?=(int)$m['image']?>" target="_blank" rel="noopener"><img src="/portal.php?image=<?=(int)$m['image']?>" alt="Скриншот" loading="eager"></a><?php if((int)$m['user_id']===0):?><button type="button" class="attachment-delete" data-file="<?=(int)$m['image']?>" data-message="<?=(int)$m['id']?>">Удалить фото</button><?php endif;?><?php endif; ?><small><time data-ts="<?=(int)$m['time']?>"><?=esc(gmdate('d.m H:i',(int)$m['time']))?> UTC</time></small></div><?php endforeach; ?>
+</div><footer class="bottom"><form method="post" enctype="multipart/form-data" id="composer"><div id="attachment-preview" class="attachment-preview" hidden><img id="attachment-thumb" alt="Вложение"><span id="attachment-name" class="attachment-name" role="status"></span><button type="button" id="attachment-remove" aria-label="Удалить вложение">×</button></div><div class="composer"><label class="attach icon-action" title="Прикрепить скриншот (до 20 МБ)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5 11.4 21a6 6 0 0 1-8.5-8.5L14 1.5a4 4 0 0 1 5.7 5.7L8.6 18.3a2 2 0 0 1-2.8-2.8L16 5.3"/></svg><input type="file" name="screenshot" id="screenshot" accept="image/png,image/jpeg" aria-label="Прикрепить скриншот"></label><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="send"><textarea name="message" id="message" rows="1" maxlength="500" placeholder="Написать сообщение…" aria-label="Сообщение"><?=esc($error !== '' && isset($message) ? $message : '')?></textarea><button id="send" class="icon-action" aria-label="Отправить" title="Отправить"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4 20-7Z M22 2 11 13"/></svg></button></div></form><small class="hint">Enter — отправить · Shift+Enter — новая строка</small></footer></section></main><dialog id="image-viewer" aria-label="Просмотр скриншота"><button type="button" id="close-image" aria-label="Закрыть" title="Закрыть">×</button><img id="full-image" alt="Скриншот"><a id="original-image" target="_blank" rel="noopener">Открыть оригинал</a></dialog>
 <script nonce="<?=esc($nonce)?>">
 (()=>{'use strict';
 const history=document.getElementById('history'), status=document.getElementById('status'), theme=document.getElementById('theme'), input=document.getElementById('message'), form=document.getElementById('composer');
@@ -505,6 +514,15 @@ async function compressAttachment(file){
     finally{if(url)URL.revokeObjectURL(url);if(canvas){canvas.width=1;canvas.height=1}}
 }
 let sending=false;
+history.addEventListener('click',async e=>{
+ const del=e.target.closest('.attachment-delete');if(!del||sending||!confirm('Удалить фотографию у обеих сторон? Текст сообщения сохранится.'))return;
+ sending=true;del.disabled=true;
+ try{
+  const res=await fetch('/portal.php',{method:'POST',credentials:'same-origin',cache:'no-store',body:new URLSearchParams({action:'delete-attachment',csrf:form.elements.namedItem('csrf').value,message_id:del.dataset.message,file_id:del.dataset.file})});
+  const data=await res.json();if(!res.ok||!data.ok)throw Error('Не удалось удалить фотографию.');
+  if(!data.cleanup)alert('Вложение удалено из чата, очистка файла требует проверки сервера.');
+ }catch(err){alert(err.message||'Не удалось удалить фотографию.')}finally{sending=false;del.disabled=false;previous=null;await poll()}
+});
 form.addEventListener('submit',async e=>{
     e.preventDefault();
     if(sending||(!input.value.trim()&&!attachment.files.length))return;
@@ -565,7 +583,7 @@ document.addEventListener('keydown',()=>{if(soundEnabled&&(!audio||audio.state!=
 for(const el of history.querySelectorAll('[data-id]'))latest=Math.max(latest,Number(el.dataset.id));
 function render(rows){if(rows.some(m=>Number(m.id)>latest&&Number(m.user_id)>0))tone();for(const m of rows)latest=Math.max(latest,Number(m.id));const signature=JSON.stringify(rows);if(signature===previous)return;previous=signature;const near=history.scrollHeight-history.scrollTop-history.clientHeight<100;const oldTop=history.scrollTop;const frag=document.createDocumentFragment();
 if(!rows.length){const p=document.createElement('p');p.className='empty';p.textContent='Напишите нам. Ответ появится здесь.';frag.append(p)}
-for(const m of rows){const d=document.createElement('div');d.className='bubble'+(Number(m.user_id)===0?' mine':'');d.dataset.id=m.id;const span=document.createElement('span');span.textContent=m.msg;const small=document.createElement('small'),stamp=document.createElement('time');stamp.dataset.ts=m.time;stamp.textContent=time(m.time);small.append(stamp);d.append(span);if(m.image){const a=document.createElement('a'),img=document.createElement('img');a.href='/portal.php?image='+encodeURIComponent(m.image);a.target='_blank';a.rel='noopener';img.src=a.href;img.alt='Скриншот';img.loading='lazy';a.append(img);d.append(a)}d.append(small);frag.append(d)}
+for(const m of rows){const d=document.createElement('div');d.className='bubble'+(Number(m.user_id)===0?' mine':'');d.dataset.id=m.id;const span=document.createElement('span');span.textContent=m.msg;span.className='message-text';const small=document.createElement('small'),stamp=document.createElement('time');stamp.dataset.ts=m.time;stamp.textContent=time(m.time);small.append(stamp);d.append(span);if(m.image){const a=document.createElement('a'),img=document.createElement('img');a.href='/portal.php?image='+encodeURIComponent(m.image);a.target='_blank';a.rel='noopener';img.src=a.href;img.alt='Скриншот';img.loading='eager';a.append(img);d.append(a);if(Number(m.user_id)===0){const del=document.createElement('button');del.type='button';del.className='attachment-delete';del.dataset.file=m.image;del.dataset.message=m.id;del.textContent='Удалить фото';d.append(del)}}d.append(small);frag.append(d)}
 history.replaceChildren(frag);dates();follow=near;history.scrollTop=near?history.scrollHeight:oldTop}
 async function poll(){if(busy||sending)return;busy=true;const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),8000);try{const res=await fetch('/portal.php?history=1',{cache:'no-store',credentials:'same-origin',signal:controller.signal});if(res.status===401){status.textContent='Сессия завершена. Войдите снова.';location.reload();return}if(!res.ok)throw Error('request');const data=await res.json();if(!Array.isArray(data.messages))throw Error('response');render(data.messages);status.textContent=''}catch(e){status.textContent='Нет связи. Повторяем…'}finally{clearTimeout(timeout);busy=false}}
 poll();setInterval(poll,4000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
