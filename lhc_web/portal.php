@@ -56,14 +56,15 @@ function portalSend(int $accountId, string $message, ?array $upload = null): voi
             if (!is_dir($dir) && !mkdir($dir, 0750, true) && !is_dir($dir)) throw new RuntimeException('Storage unavailable');
             $name = bin2hex(random_bytes(24)) . '.bin';
             $storedPath = $dir . $name;
-            if (!imagepng($upload['image'], $storedPath, 6)) throw new RuntimeException('Write failed');
+            $jpeg = $upload['type'] === IMAGETYPE_JPEG;
+            if (!($jpeg ? imagejpeg($upload['image'], $storedPath, 85) : imagepng($upload['image'], $storedPath, 6))) throw new RuntimeException('Write failed');
             clearstatcache(true,$storedPath);
             if (filesize($storedPath) > 24*1024*1024) throw new RuntimeException('Image too large');
             $file = new erLhcoreClassModelChatFile();
             $file->name = $name;
-            $file->upload_name = 'screenshot.png';
-            $file->type = 'image/png';
-            $file->extension = 'png';
+            $file->upload_name = $jpeg ? 'screenshot.jpg' : 'screenshot.png';
+            $file->type = $jpeg ? 'image/jpeg' : 'image/png';
+            $file->extension = $jpeg ? 'jpg' : 'png';
             $file->file_path = $dir;
             $file->size = filesize($storedPath);
             $file->width = imagesx($upload['image']);
@@ -311,14 +312,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($info[0]*$info[1] > 40000000 || max($info[0],$info[1]) > 12000) throw new DomainException('Слишком большое разрешение изображения (максимум 40 Мп).');
                 $image = $info[2] === IMAGETYPE_PNG ? @imagecreatefrompng($raw['tmp_name']) : @imagecreatefromjpeg($raw['tmp_name']);
                 if (!$image) throw new DomainException('Не удалось прочитать изображение.');
-                $ratio = min(1, 2560 / max(imagesx($image),imagesy($image)));
+                $ratio = min(1, 1920 / max(imagesx($image),imagesy($image)));
                 if ($ratio < 1) {
                     $scaled = imagescale($image,max(1,(int)round(imagesx($image)*$ratio)),max(1,(int)round(imagesy($image)*$ratio)),IMG_BILINEAR_FIXED);
                     if (!$scaled) throw new RuntimeException('Resize failed');
                     imagedestroy($image);
                     $image = $scaled;
                 }
-                $upload = ['image'=>$image];
+                $upload = ['image'=>$image,'type'=>$info[2]];
             }
             if (($message === '' && $upload === null) || mb_strlen($message) > 500) throw new DomainException('Введите сообщение до 500 символов или прикрепите изображение.');
             portalSend((int)$_SESSION['account_id'], $message, $upload);
@@ -471,6 +472,35 @@ function time(ts){return fmt.format(new Date(Number(ts)*1000))}
 let follow=true;function bottom(){history.scrollTop=history.scrollHeight}function dates(){history.querySelectorAll('.date-divider').forEach(el=>el.remove());let last='';for(const el of history.querySelectorAll('[data-id]')){const t=el.querySelector('time[data-ts]');if(!t)continue;const d=new Date(Number(t.dataset.ts)*1000),key=d.toDateString();t.textContent=time(t.dataset.ts);if(key!==last){const day=document.createElement('div');day.className='date-divider';day.textContent=key===new Date().toDateString()?'Сегодня':dateFmt.format(d);el.before(day);last=key}}}history.addEventListener('scroll',()=>{follow=history.scrollHeight-history.scrollTop-history.clientHeight<100});history.addEventListener('load',e=>{if(e.target.tagName==='IMG'&&follow)bottom()},true);if('ResizeObserver' in window){const observer=new ResizeObserver(()=>{if(follow)bottom()});observer.observe(history)}dates();bottom();
 const viewer=document.getElementById('image-viewer'),fullImage=document.getElementById('full-image'),original=document.getElementById('original-image');history.addEventListener('click',e=>{const a=e.target.closest('a');if(!a||!a.querySelector('img')||!viewer.showModal||e.metaKey||e.ctrlKey||e.shiftKey)return;e.preventDefault();fullImage.src=a.href;original.href=a.href;viewer.showModal()});document.getElementById('close-image').addEventListener('click',()=>viewer.close());viewer.addEventListener('click',e=>{if(e.target===viewer)viewer.close()});viewer.addEventListener('close',()=>fullImage.removeAttribute('src'));
 input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!e.ctrlKey&&!e.altKey&&!e.metaKey){e.preventDefault();if(input.value.trim()||document.getElementById('screenshot').files.length)form.requestSubmit()}});
+async function compressAttachment(file){
+    if(!['image/jpeg','image/png'].includes(file.type))return file;
+    let url=null,img=null,canvas=null;
+    try{
+        url=URL.createObjectURL(file);
+        img=new Image();
+        await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=url});
+        const w=img.naturalWidth,h=img.naturalHeight;
+        if(!w||!h||w*h>40000000||Math.max(w,h)>12000)return file;
+        const ratio=Math.min(1,1920/Math.max(w,h));
+        if(ratio===1&&file.size<=256*1024)return file;
+        canvas=document.createElement('canvas');
+        canvas.width=Math.max(1,Math.round(w*ratio));canvas.height=Math.max(1,Math.round(h*ratio));
+        const ctx=canvas.getContext('2d',{alpha:file.type==='image/png'});
+        if(!ctx)return file;
+        ctx.drawImage(img,0,0,canvas.width,canvas.height);
+        const encode=(c,type,quality)=>new Promise(resolve=>c.toBlob(resolve,type,quality));
+        let best=null;
+        if(file.type==='image/png')best=await encode(canvas,'image/png');
+        // Flatten transparency only for the JPEG candidate.
+        ctx.globalCompositeOperation='destination-over';ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+        const jpeg=await encode(canvas,'image/jpeg',.82);
+        if(jpeg?.type==='image/jpeg'&&(!best||jpeg.size<best.size))best=jpeg;
+        if(!best||!['image/png','image/jpeg'].includes(best.type)||!best.size)return file;
+        if(ratio===1&&best.size>=file.size)return file;
+        return new File([best],best.type==='image/png'?'screenshot.png':'photo.jpg',{type:best.type});
+    }catch{return file}
+    finally{if(url)URL.revokeObjectURL(url);if(canvas){canvas.width=1;canvas.height=1}}
+}
 let sending=false;
 form.addEventListener('submit',async e=>{
     e.preventDefault();
@@ -480,11 +510,18 @@ form.addEventListener('submit',async e=>{
     payload.append('action','send');
     payload.append('csrf',form.elements.namedItem('csrf').value);
     payload.append('message',input.value);
-    if(attachment.files[0])payload.append('screenshot',attachment.files[0],attachment.files[0].name);
+    const original=attachment.files[0];
     sending=true;button.disabled=true;input.disabled=true;attachment.disabled=true;
     status.textContent='Отправка…';
     let failure='';
     try{
+        if(original){
+            status.textContent='Сжатие изображения…';
+            const prepared=await compressAttachment(original);
+            if(prepared.size>20*1024*1024)throw Error('Изображение превышает 20 МБ. Выберите файл меньшего размера.');
+            payload.append('screenshot',prepared,prepared.name);
+            status.textContent='Отправка…';
+        }
         const res=await fetch('/portal.php',{method:'POST',body:payload,headers:{'X-Portal-Request':'1'},credentials:'same-origin',cache:'no-store'});
         if(res.status===403||res.status===401)throw Error('Сессия завершена. Скопируйте текст и войдите снова.');
         if(res.status===413)throw Error('Изображение слишком большое.');
