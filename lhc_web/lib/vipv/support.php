@@ -6,10 +6,15 @@ function vipvSupportEnabled():bool {
 function vipvSupportGet(string $path):array {
     $base=rtrim((string)getenv('VPANEL_SUPPORT_URL'),'/');$token=(string)getenv('VPANEL_SUPPORT_TOKEN');
     if(!preg_match('~\Ahttp://[a-zA-Z0-9][a-zA-Z0-9.-]*:8082\z~D',$base)||!preg_match('/\A[A-Za-z0-9_-]{43,128}\z/D',$token))throw new DomainException('Интеграция Vpanel не настроена.');
-    if(!in_array($path,['/internal/v1/infrastructure','/internal/v1/panels'],true)&&!preg_match('~\A/internal/v1/(?:lookup/[a-f0-9]{64}/[A-Za-z0-9_.-]{1,128}|subscription/[a-f0-9]{64}/[A-Za-z0-9_.-]{1,128}/[1-9][0-9]{0,19})\z~D',$path))throw new DomainException('Недопустимый запрос.');
+    if(!in_array($path,['/internal/v1/infrastructure','/internal/v1/panels'],true)&&!preg_match('~\A/internal/v1/(?:users/[a-f0-9]{64}/[0-9]{1,6}|lookup/[a-f0-9]{64}/[A-Za-z0-9_.-]{1,128}|subscription/[a-f0-9]{64}/[A-Za-z0-9_.-]{1,128}/[1-9][0-9]{0,19})\z~D',$path))throw new DomainException('Недопустимый запрос.');
     $body='';$ch=curl_init($base.$path);
     curl_setopt_array($ch,[CURLOPT_HTTPGET=>true,CURLOPT_HTTPHEADER=>['Authorization: Bearer '.$token,'Accept: application/json'],CURLOPT_PROTOCOLS_STR=>'HTTP',CURLOPT_FOLLOWLOCATION=>false,CURLOPT_PROXY=>'',CURLOPT_CONNECTTIMEOUT=>2,CURLOPT_TIMEOUT=>10,CURLOPT_WRITEFUNCTION=>static function($ch,$chunk)use(&$body){if(strlen($body)+strlen($chunk)>2097152)return 0;$body.=$chunk;return strlen($chunk);}]);
     $ok=curl_exec($ch);$code=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE);unset($ch,$token);
+    if($ok&&$code!==200){
+        $err=json_decode($body,true);
+        if(($err['error']??null)==='user_not_found')throw new DomainException('Пользователь не найден в выбранной панели.');
+        if(($err['error']??null)==='panel_permission')throw new DomainException('Токен Vpanel не имеет доступа к пользователям Remnawave.');
+    }
     if(!$ok||$code!==200)throw new DomainException('Данные Vpanel недоступны.');
     $data=json_decode($body,true,512,JSON_THROW_ON_ERROR);
     if(!is_array($data)||($data['version']??null)!==1)throw new DomainException('Неизвестный формат Vpanel.');

@@ -6,6 +6,18 @@ if (!$currentUser->isLogged() || (int)$currentUser->getUserID() !== 1 || !$curre
 require_once __DIR__.'/../../lib/vipv/accounts.php';
 header('Cache-Control: no-store');
 require_once __DIR__.'/../../lib/vipv/support.php';
+if(isset($_GET['directory'])){
+    header('Content-Type: application/json; charset=utf-8');
+    try{
+        $key=$_GET['panel']??'';$offset=$_GET['offset']??'0';
+        if(!is_string($key)||!preg_match('/\A[a-f0-9]{64}\z/D',$key)||!is_string($offset)||!preg_match('/\A[0-9]{1,6}\z/D',$offset))throw new DomainException('Некорректный запрос списка.');
+        session_write_close();
+        $data=vipvSupportGet('/internal/v1/users/'.$key.'/'.$offset);
+        echo json_encode($data,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+    }catch(DomainException $ex){http_response_code(502);echo json_encode(['error'=>$ex->getMessage()],JSON_UNESCAPED_UNICODE);}
+    catch(Throwable $ex){http_response_code(502);echo '{"error":"Не удалось получить список"}';}
+    exit;
+}
 $rwPanels=[];$rwFound=null;$rwCurrent=null;$rwError='';$rwLink=null;$rwPanelId='';$rwUsername='';
 $escape=static fn($s)=>htmlspecialchars((string)$s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
 $url=erLhcoreClassDesign::baseurl('user/portalaccounts');
@@ -159,7 +171,41 @@ ob_start();
 <?php if($rwCurrent):?><div class="card-meta"><?php foreach(['status'=>'Статус','expires_at'=>'Действует до','device_limit'=>'Лимит устройств','traffic_limit'=>'Лимит трафика (байт)'] as $key=>$label):?><div><label><?=$escape($label)?></label><?=$escape(is_scalar($rwCurrent[$key]??null)?$rwCurrent[$key]:'—')?></div><?php endforeach;?><div><label>Использовано (байт)</label><?=$escape(is_numeric($rwCurrent['traffic_used']??null)?$rwCurrent['traffic_used']:'—')?></div></div><?php endif;?>
 <form method="post" action="<?=$escape($actionUrl)?>" onsubmit="return confirm('Отвязать пользователя? Подписка VPN не изменится.')"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="id" value="<?=$cardId?>"><button class="btn" name="action" value="rw_unbind">Отвязать</button></form>
 <?php else:?>
-<form method="post" class="card-fields" action="<?=$escape($actionUrl)?>"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="id" value="<?=$cardId?>"><div><label>Панель</label><select class="form-control" name="panel_id" required><option value="">Выбрать панель</option><?php foreach($rwPanels as $panel):?><option value="<?=$escape($panel['panel_key'])?>" <?=($panel['panel_key']===$rwPanelId?'selected':'')?>><?=$escape($panel['name'])?></option><?php endforeach;?></select></div><div><label>Username Remnawave</label><input class="form-control" name="rw_username" required maxlength="128" value="<?=$escape($rwUsername)?>"></div><button class="btn" name="action" value="rw_search">Найти пользователя</button></form>
+<form method="post" class="card-fields" action="<?=$escape($actionUrl)?>"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="id" value="<?=$cardId?>"><div><label>Панель</label><select class="form-control" id="vipv-panel-picker" name="panel_id" required><option value="">Выбрать панель</option><?php foreach($rwPanels as $panel):?><option value="<?=$escape($panel['panel_key'])?>" <?=($panel['panel_key']===$rwPanelId?'selected':'')?>><?=$escape($panel['name'])?></option><?php endforeach;?></select></div><div><label>Username Remnawave</label><input class="form-control" id="vipv-picked-user" name="rw_username" required maxlength="128" value="<?=$escape($rwUsername)?>"></div><button class="btn" type="button" id="vipv-open-picker">Выбрать пользователя</button><button class="btn" name="action" value="rw_search">Найти пользователя</button></form>
+<dialog id="vipv-user-picker" style="width:min(600px,94vw);max-height:85dvh;border:1px solid var(--vipv-line);border-radius:14px;background:var(--vipv-surface);color:var(--ink);padding:18px"><div style="display:flex;justify-content:space-between;align-items:center"><h2>Пользователи Remnawave</h2><button class="btn" type="button" id="vipv-picker-close">Закрыть</button></div><input class="form-control" id="vipv-picker-search" type="search" placeholder="Поиск по username" autocomplete="off"><p id="vipv-picker-status" role="status" class="small text-muted"></p><div id="vipv-picker-list" style="max-height:55dvh;overflow:auto;display:grid;gap:6px"></div><button class="btn" type="button" id="vipv-picker-more">Загрузить ещё</button></dialog>
+<script>
+(function(){
+const modal=document.getElementById('vipv-user-picker'),panel=document.getElementById('vipv-panel-picker'),input=document.getElementById('vipv-picked-user'),search=document.getElementById('vipv-picker-search'),list=document.getElementById('vipv-picker-list'),status=document.getElementById('vipv-picker-status'),more=document.getElementById('vipv-picker-more');
+if(!modal||!panel||!input)return;
+let rows=[],offset=0,total=0,busy=false,generation=0,controller=null;
+function render(){
+ const q=search.value.trim().toLowerCase(),matches=rows.filter(u=>u.username.toLowerCase().includes(q));
+ list.replaceChildren();
+ for(const u of matches){const button=document.createElement('button');button.type='button';button.className='btn';button.style.textAlign='left';button.textContent=u.username+' · '+(u.status||'—')+(u.expires_at?' · '+u.expires_at.slice(0,10):'');button.addEventListener('click',()=>{input.value=u.username;modal.close();const submit=input.form.querySelector('button[value=rw_search]');input.form.requestSubmit(submit)});list.append(button)}
+ status.textContent=(busy?'Загрузка… ':'')+'Найдено: '+matches.length+' · Загружено: '+rows.length+' из '+total;
+ more.hidden=offset===null;more.disabled=busy;
+}
+async function load(all=false){
+ if(busy||offset===null)return;
+ const seq=generation;busy=true;controller=new AbortController();render();
+ try{
+  do{
+   const url=new URL(input.form.action,location.href);url.searchParams.set('directory','1');url.searchParams.set('panel',panel.value);url.searchParams.set('offset',String(offset));
+   const res=await fetch(url,{credentials:'same-origin',cache:'no-store',signal:controller.signal});const data=await res.json();
+   if(seq!==generation)return;if(!res.ok||!Array.isArray(data.users))throw Error(data.error||'Не удалось загрузить список');
+   const known=new Set(rows.map(u=>u.username));for(const u of data.users)if(typeof u.username==='string'&&!known.has(u.username)){rows.push(u);known.add(u.username)}
+   total=data.total;const next=data.next_offset;if(next!==null&&(!Number.isInteger(next)||next<=offset))throw Error('Ошибка пагинации');offset=next;render();
+  }while(all&&offset!==null&&seq===generation&&modal.open);
+ }catch(e){if(seq===generation&&e.name!=='AbortError'){status.textContent=e.message;more.hidden=false}}
+ finally{if(seq===generation){busy=false;more.disabled=false;if(offset===null)render();else if(!status.textContent.includes('Не удалось')&&!status.textContent.includes('Токен')&&!status.textContent.includes('Ошибка'))render();if(search.value.trim()&&offset!==null&&modal.open&&!all)load(true)}}
+}
+document.getElementById('vipv-open-picker').addEventListener('click',()=>{if(!panel.value){panel.reportValidity();return}generation++;controller?.abort();rows=[];offset=0;total=0;busy=false;search.value='';modal.showModal();load();search.focus()});
+document.getElementById('vipv-picker-close').addEventListener('click',()=>modal.close());
+modal.addEventListener('close',()=>{generation++;controller?.abort();busy=false});
+search.addEventListener('input',()=>{render();if(search.value.trim()&&!busy)load(true)});
+more.addEventListener('click',()=>load(Boolean(search.value.trim())));
+})();
+</script>
 <?php if($rwFound):?><hr><p>Найден: <strong><?=$escape($rwFound['username']??'')?></strong> · ID <?=$escape($rwFound['identity'])?> · <?=$escape($rwFound['status']??'')?></p><form method="post" action="<?=$escape($actionUrl)?>"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="id" value="<?=$cardId?>"><input type="hidden" name="panel_id" value="<?=$escape($rwPanelId)?>"><input type="hidden" name="rw_id" value="<?=$escape($rwFound['identity'])?>"><input type="hidden" name="rw_username" value="<?=$escape($rwFound['username']??'')?>"><button class="btn btn-primary" name="action" value="rw_bind">Привязать пользователя</button></form><?php endif;?>
 <?php endif;?></div><?php endif;?>
 <?php else:?><p class="account-intro">Доступ к поддержке не зависит от срока подписки VPN. Блокировка не удаляет переписку.</p><p class="small text-muted">Пароль: 8–72 латинских букв и цифр, минимум одна заглавная буква и одна цифра, без спецсимволов. Скопируй новый пароль до сохранения: после сохранения посмотреть его невозможно.</p><div id="vipv-password-status" role="status" class="small text-muted mb-2"></div>
