@@ -172,38 +172,78 @@ ob_start();
 <form method="post" action="<?=$escape($actionUrl)?>" onsubmit="return confirm('Отвязать пользователя? Подписка VPN не изменится.')"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="id" value="<?=$cardId?>"><button class="btn" name="action" value="rw_unbind">Отвязать</button></form>
 <?php else:?>
 <form method="post" class="card-fields" action="<?=$escape($actionUrl)?>"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="id" value="<?=$cardId?>"><div><label>Панель</label><select class="form-control" id="vipv-panel-picker" name="panel_id" required><option value="">Выбрать панель</option><?php foreach($rwPanels as $panel):?><option value="<?=$escape($panel['panel_key'])?>" <?=($panel['panel_key']===$rwPanelId?'selected':'')?>><?=$escape($panel['name'])?></option><?php endforeach;?></select></div><div><label>Username Remnawave</label><input class="form-control" id="vipv-picked-user" name="rw_username" required maxlength="128" value="<?=$escape($rwUsername)?>"></div><button class="btn" type="button" id="vipv-open-picker">Выбрать пользователя</button><button class="btn" name="action" value="rw_search">Найти пользователя</button></form>
-<dialog id="vipv-user-picker" style="width:min(600px,94vw);max-height:85dvh;border:1px solid var(--vipv-line);border-radius:14px;background:var(--vipv-surface);color:var(--ink);padding:18px"><div style="display:flex;justify-content:space-between;align-items:center"><h2>Пользователи Remnawave</h2><button class="btn" type="button" id="vipv-picker-close">Закрыть</button></div><input class="form-control" id="vipv-picker-search" type="search" placeholder="Поиск по username" autocomplete="off"><p id="vipv-picker-status" role="status" class="small text-muted"></p><div id="vipv-picker-list" style="max-height:55dvh;overflow:auto;display:grid;gap:6px"></div><button class="btn" type="button" id="vipv-picker-more">Загрузить ещё</button></dialog>
+<style>
+#vipv-user-picker{width:min(780px,94vw);height:min(660px,85dvh);max-height:85dvh;border:1px solid var(--vipv-line);border-radius:14px;background:var(--vipv-surface);color:var(--ink);padding:20px;overflow:hidden}
+#vipv-user-picker[open]{display:flex;flex-direction:column;gap:12px}
+#vipv-user-picker::backdrop{background:#101a304d}
+.vipv-picker-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.vipv-picker-head h2{margin:0;font-size:19px}
+#vipv-picker-search{width:100%;min-height:44px}
+#vipv-picker-status{margin:0;min-height:20px;font-size:12px}
+.vipv-picker-scroll{flex:1;min-height:0;overflow:auto;border:1px solid var(--vipv-line);border-radius:9px}
+.vipv-picker-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;text-align:left}
+.vipv-picker-table th{position:sticky;top:0;background:var(--vipv-bg);color:var(--vipv-muted);font-weight:600;z-index:1}
+.vipv-picker-table th,.vipv-picker-table td{padding:10px 12px;border-bottom:1px solid var(--vipv-line);text-align:left}
+.vipv-picker-table th:first-child{width:51%}.vipv-picker-table th:nth-child(2){width:28%}
+.vipv-picker-table tr[data-user]{cursor:pointer}.vipv-picker-table tr[data-user]:hover,.vipv-picker-table tr[data-user]:focus-within{background:var(--vipv-selected)}
+.vipv-picker-name{display:block;width:100%;text-align:left;border:0;background:transparent;padding:0;color:var(--ink);font:inherit;font-weight:600;overflow-wrap:anywhere;cursor:pointer}
+.vipv-picker-state{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.vipv-picker-state:before{content:"";width:7px;height:7px;border-radius:50%;background:#94a3b8;flex:none}
+.vipv-picker-state.active:before{background:#159b62}.vipv-picker-state.expired:before,.vipv-picker-state.disabled:before{background:#dc5555}.vipv-picker-state.limited:before{background:#d97706}
+.vipv-picker-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--vipv-muted)}
+@media(max-width:500px){#vipv-user-picker{padding:12px}.vipv-picker-table th,.vipv-picker-table td{padding:9px 6px;font-size:12px}.vipv-picker-table th:first-child{width:45%}.vipv-picker-table th:nth-child(2){width:30%}}
+</style>
+<dialog id="vipv-user-picker" aria-labelledby="vipv-picker-title">
+<div class="vipv-picker-head"><h2 id="vipv-picker-title">Выбор пользователя</h2><button class="btn" type="button" id="vipv-picker-close">Закрыть</button></div>
+<input class="form-control" id="vipv-picker-search" type="search" placeholder="Поиск по username" autocomplete="off" aria-label="Поиск по username">
+<p id="vipv-picker-status" role="status" class="text-muted"></p>
+<div class="vipv-picker-scroll"><table class="vipv-picker-table"><thead><tr><th>Username</th><th>Статус</th><th>Действует до</th></tr></thead><tbody id="vipv-picker-list"></tbody></table></div>
+<div class="vipv-picker-foot"><span>Нажми на пользователя для выбора</span><button class="btn" type="button" id="vipv-picker-more" hidden>Повторить загрузку</button></div>
+</dialog>
 <script>
 (function(){
-const modal=document.getElementById('vipv-user-picker'),panel=document.getElementById('vipv-panel-picker'),input=document.getElementById('vipv-picked-user'),search=document.getElementById('vipv-picker-search'),list=document.getElementById('vipv-picker-list'),status=document.getElementById('vipv-picker-status'),more=document.getElementById('vipv-picker-more');
+const modal=document.getElementById('vipv-user-picker'),panel=document.getElementById('vipv-panel-picker'),input=document.getElementById('vipv-picked-user'),search=document.getElementById('vipv-picker-search'),list=document.getElementById('vipv-picker-list'),status=document.getElementById('vipv-picker-status'),retry=document.getElementById('vipv-picker-more');
 if(!modal||!panel||!input)return;
-let rows=[],offset=0,total=0,busy=false,generation=0,controller=null;
+let rows=[],offset=0,total=null,busy=false,generation=0,controller=null,error='',selectedPanel='';
+const labels={ACTIVE:'Активна',EXPIRED:'Истекла',DISABLED:'Отключена',LIMITED:'Лимит'};
+function choose(u){if(!modal.open||selectedPanel!==panel.value)return;input.value=u.username;modal.close();const submit=input.form.querySelector('button[value=rw_search]');input.form.requestSubmit(submit)}
 function render(){
- const q=search.value.trim().toLowerCase(),matches=rows.filter(u=>u.username.toLowerCase().includes(q));
- list.replaceChildren();
- for(const u of matches){const button=document.createElement('button');button.type='button';button.className='btn';button.style.textAlign='left';button.textContent=u.username+' · '+(u.status||'—')+(u.expires_at?' · '+u.expires_at.slice(0,10):'');button.addEventListener('click',()=>{input.value=u.username;modal.close();const submit=input.form.querySelector('button[value=rw_search]');input.form.requestSubmit(submit)});list.append(button)}
- status.textContent=(busy?'Загрузка… ':'')+'Найдено: '+matches.length+' · Загружено: '+rows.length+' из '+total;
- more.hidden=offset===null;more.disabled=busy;
+ const q=search.value.trim().toLowerCase(),matches=rows.filter(u=>u.username.toLowerCase().includes(q)).sort((a,b)=>a.username.localeCompare(b.username,undefined,{numeric:true,sensitivity:'base'}));
+ const fragment=document.createDocumentFragment();
+ for(const u of matches){
+  const tr=document.createElement('tr');tr.dataset.user='1';
+  const name=document.createElement('td'),button=document.createElement('button');button.type='button';button.className='vipv-picker-name';button.textContent=u.username;name.append(button);
+  const state=document.createElement('td'),tag=document.createElement('span');tag.className='vipv-picker-state '+(Object.hasOwn(labels,u.status)?u.status.toLowerCase():'');tag.textContent=labels[u.status]||u.status||'—';state.append(tag);
+  const expiry=document.createElement('td');expiry.textContent=typeof u.expires_at==='string'?u.expires_at.slice(0,10):'—';
+  tr.append(name,state,expiry);tr.addEventListener('click',()=>choose(u));fragment.append(tr);
+ }
+ if(!matches.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=3;td.textContent=busy?'Загружаем пользователей…':error?'Список загружен не полностью':offset===null?'Ничего не найдено':'Загрузка не завершена';tr.append(td);fragment.append(tr)}
+ list.replaceChildren(fragment);
+ status.textContent=error?error+' · результаты неполные':busy?'Загрузка базы: '+rows.length+(total===null?'':' из '+total)+' · совпадений: '+matches.length:'Найдено: '+matches.length+' из '+rows.length;
+ retry.hidden=!error;retry.disabled=busy;
 }
-async function load(all=false){
+async function load(){
  if(busy||offset===null)return;
- const seq=generation;let failure=false;busy=true;controller=new AbortController();render();
+ const seq=generation;busy=true;error='';controller=new AbortController();render();
  try{
-  do{
-   const url=new URL(input.form.getAttribute('action'),location.href);url.searchParams.set('directory','1');url.searchParams.set('panel',panel.value);url.searchParams.set('offset',String(offset));
-   const res=await fetch(url,{credentials:'same-origin',cache:'no-store',signal:controller.signal,headers:{'Accept':'application/json'}});const raw=await res.text();let data;try{data=JSON.parse(raw)}catch(e){throw Error('Сервер вернул не JSON (HTTP '+res.status+'). Обновите страницу и повторите.');}
-   if(seq!==generation)return;if(!res.ok||!Array.isArray(data.users))throw Error(data.error||'Не удалось загрузить список');
+  while(offset!==null&&seq===generation&&modal.open){
+   const url=new URL(input.form.getAttribute('action'),location.href);url.searchParams.set('directory','1');url.searchParams.set('panel',selectedPanel);url.searchParams.set('offset',String(offset));
+   const res=await fetch(url,{credentials:'same-origin',cache:'no-store',signal:controller.signal,headers:{'Accept':'application/json'}});
+   const raw=await res.text();let data;try{data=JSON.parse(raw)}catch(e){throw Error('Некорректный ответ сервера (HTTP '+res.status+')')}
+   if(seq!==generation)return;
+   if(!res.ok||!Array.isArray(data.users)||!Number.isInteger(data.total)||data.total<0)throw Error(data.error||'Не удалось загрузить список');
    const known=new Set(rows.map(u=>u.username));for(const u of data.users)if(typeof u.username==='string'&&!known.has(u.username)){rows.push(u);known.add(u.username)}
-   total=data.total;const next=data.next_offset;if(next!==null&&(!Number.isInteger(next)||next<=offset))throw Error('Ошибка пагинации');offset=next;render();
-  }while(all&&offset!==null&&seq===generation&&modal.open);
- }catch(e){failure=true;if(seq===generation&&e.name!=='AbortError'){status.textContent=e.message;more.hidden=false}}
- finally{if(seq===generation){busy=false;more.disabled=false;if(!failure){render();if(search.value.trim()&&offset!==null&&modal.open&&!all)load(true)}}}
+   total=data.total;const next=data.next_offset;
+   if(next!==null&&(!Number.isInteger(next)||next<=offset||next>999999))throw Error('Ошибка пагинации');
+   offset=next;render();
+  }
+ }catch(e){if(seq===generation&&e.name!=='AbortError')error=e.message||'Ошибка загрузки'}
+ finally{if(seq===generation){busy=false;render()}}
 }
-document.getElementById('vipv-open-picker').addEventListener('click',()=>{if(!panel.value){panel.reportValidity();return}generation++;controller?.abort();rows=[];offset=0;total=0;busy=false;search.value='';modal.showModal();load();search.focus()});
+document.getElementById('vipv-open-picker').addEventListener('click',()=>{if(!panel.value){panel.reportValidity();return}generation++;controller?.abort();rows=[];offset=0;total=null;busy=false;error='';selectedPanel=panel.value;search.value=input.value.trim();modal.showModal();load();search.focus();search.select()});
 document.getElementById('vipv-picker-close').addEventListener('click',()=>modal.close());
-modal.addEventListener('close',()=>{generation++;controller?.abort();busy=false});
-search.addEventListener('input',()=>{render();if(search.value.trim()&&!busy)load(true)});
-more.addEventListener('click',()=>load(Boolean(search.value.trim())));
+modal.addEventListener('close',()=>{generation++;controller?.abort();busy=false;rows=[];list.replaceChildren()});
+search.addEventListener('input',render);
+retry.addEventListener('click',load);
+search.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const q=search.value.trim().toLowerCase();const found=rows.filter(u=>u.username.toLowerCase().includes(q));if(found.length===1&&offset===null&&!error)choose(found[0])}});
 })();
 </script>
 <?php if($rwFound):?><hr><p>Найден: <strong><?=$escape($rwFound['username']??'')?></strong> · ID <?=$escape($rwFound['identity'])?> · <?=$escape($rwFound['status']??'')?></p><form method="post" action="<?=$escape($actionUrl)?>"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="id" value="<?=$cardId?>"><input type="hidden" name="panel_id" value="<?=$escape($rwPanelId)?>"><input type="hidden" name="rw_id" value="<?=$escape($rwFound['identity'])?>"><input type="hidden" name="rw_username" value="<?=$escape($rwFound['username']??'')?>"><button class="btn btn-primary" name="action" value="rw_bind">Привязать пользователя</button></form><?php endif;?>
