@@ -19,4 +19,4 @@ ob_start();
 <div class="card"><h2>Активные события</h2><?php foreach($snapshot['incidents']??[] as $event):?><p><?=$e($event['name'])?> · <?=$e($event['kind'])?></p><?php endforeach;?><?php if(empty($snapshot['incidents'])):?><p>Нет активных событий.</p><?php endif;?></div>
 <?php endif;?><button class="btn" onclick="location.reload()">Обновить</button></div>
 <?php
-$Result['body_class']='vipv-infra-page';$Result['content']=ob_get_clean();$Result['path']=[['title'=>'Инфраструктура']];
+$Result['body_class']='vipv-infrastructure-page';$Result['content']=ob_get_clean();$Result['path']=[['title'=>'Инфраструктура']];
