@@ -239,6 +239,22 @@ if (isset($_GET['history']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
     exit;
 }
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $portalAjax = ($_SERVER['HTTP_X_PORTAL_REQUEST'] ?? '') === '1';
+    if ($portalAjax) {
+        $rawFile = $_FILES['screenshot'] ?? null;
+        error_log('vipv upload request: action_send='.(int)(($_POST['action'] ?? '')==='send')
+            .' session='.(int)isset($_SESSION['account_id'])
+            .' csrf_present='.(int)isset($_POST['csrf'])
+            .' multipart='.(int)str_starts_with(strtolower($_SERVER['CONTENT_TYPE'] ?? ''),'multipart/form-data')
+            .' length='.(int)($_SERVER['CONTENT_LENGTH'] ?? 0)
+            .' file_error='.(int)($rawFile['error'] ?? -1)
+            .' file_size='.(int)($rawFile['size'] ?? 0));
+        if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0)>24*1024*1024 || ($_POST['action'] ?? '')!=='send') {
+            http_response_code((int)($_SERVER['CONTENT_LENGTH'] ?? 0)>24*1024*1024 ? 413 : 400);
+            header('Content-Type: application/json; charset=UTF-8');
+            echo json_encode(['ok'=>false,'error'=>'Сервер не получил корректный запрос отправки. Проверьте размер изображения и повторите.'],JSON_UNESCAPED_UNICODE);exit;
+        }
+    }
     if (!is_string($_POST['csrf'] ?? null) || !hash_equals($_SESSION['csrf'], $_POST['csrf'])) {
         http_response_code(403); exit('Invalid request');
     }
@@ -419,6 +435,7 @@ body{background:radial-gradient(ellipse at bottom left,#477ae51a,transparent 55%
 @media(max-width:780px){.app{display:flex;gap:0;padding:0}.top{margin:0;padding:calc(9px + env(safe-area-inset-top)) 10px 9px;gap:6px;flex-wrap:wrap}.top .secondary,.top select{font-size:12px;padding:7px}.heading strong{font-size:17px}.client-rail{display:none}.client-chat{flex:1;border:0;border-radius:0;box-shadow:none}.support-head{padding:10px 14px}.history{padding:14px 12px}.bubble{max-width:88%}.bottom{padding-inline:10px}.icon-action{width:42px;height:46px}}
 .login .remember-choice{display:flex;align-items:center;gap:9px;font-size:14px;cursor:pointer}.login .remember-choice input{width:17px;height:17px;margin:0;accent-color:var(--accent)}
 .top .top-icon{display:grid;place-items:center;width:38px;height:38px;padding:0;flex:none}.top .top-icon[aria-pressed=true]{background:var(--out);color:var(--text)}.top .top-icon[data-pending=true]{border-color:#d99b36}.theme-switch{display:flex;border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}.theme-switch button{background:transparent;color:var(--text);font-size:12px;padding:7px 9px;border-radius:7px}.theme-switch button[aria-pressed=true]{background:var(--out);font-weight:650}.heading .status:empty{display:none}.history{gap:8px;padding-block:16px}.bubble{padding:8px 12px}.bubble small{margin-top:3px}.bubble img{max-height:280px;cursor:zoom-in}.date-divider{align-self:center;border-radius:20px;background:var(--bg);color:var(--muted);padding:3px 11px;font-size:12px;margin:8px 0}.app>.error{grid-column:1/-1;position:fixed;z-index:3;top:76px;left:50%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);border-radius:10px;max-width:90vw}#image-viewer{border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--text);padding:46px 16px 16px;max-width:96vw;max-height:94dvh;text-align:center}#image-viewer::backdrop{background:#000c}#image-viewer img{display:block;object-fit:contain;max-width:min(90vw,1600px);max-height:76dvh;margin:auto}#close-image{position:absolute;right:8px;top:6px;background:transparent;color:var(--text);font-size:28px;padding:0 10px}#original-image{display:inline-block;color:var(--text);margin-top:10px;font-size:13px}
+@media(max-width:780px){.app{width:100%;max-width:100%;min-width:0}.top,.client-chat,.bottom,.composer{min-width:0;max-width:100%}.composer textarea{width:0;flex:1 1 0}.composer .icon-action{flex:0 0 42px}.top .heading{flex:1 1 100px}.top .top-icon{flex:0 0 33px}}
 @media(max-width:780px){.theme-switch button{padding:6px;font-size:11px}.top .top-icon{width:33px;height:33px}.heading{min-width:100px}.top .theme-switch{order:1}.top{gap:6px}.history{gap:8px}}
 </style></head><body>
 <script nonce="<?=esc($nonce)?>">
@@ -459,15 +476,21 @@ form.addEventListener('submit',async e=>{
     e.preventDefault();
     if(sending||(!input.value.trim()&&!attachment.files.length))return;
     if(soundEnabled)unlockAudio().catch(()=>{});
-    const payload=new FormData(form), button=document.getElementById('send');
+    const payload=new FormData(), button=document.getElementById('send');
+    payload.append('action','send');
+    payload.append('csrf',form.elements.namedItem('csrf').value);
+    payload.append('message',input.value);
+    if(attachment.files[0])payload.append('screenshot',attachment.files[0],attachment.files[0].name);
     sending=true;button.disabled=true;input.disabled=true;attachment.disabled=true;
     status.textContent='Отправка…';
     let failure='';
     try{
         const res=await fetch('/portal.php',{method:'POST',body:payload,headers:{'X-Portal-Request':'1'},credentials:'same-origin',cache:'no-store'});
         if(res.status===403||res.status===401)throw Error('Сессия завершена. Скопируйте текст и войдите снова.');
-        const data=await res.json();
-        if(!res.ok||data.ok!==true)throw Error(data.error||'Не удалось отправить сообщение.');
+        if(res.status===413)throw Error('Изображение слишком большое.');
+        let data;
+        try{data=await res.json()}catch{throw Error('Сервер вернул неожиданный ответ (HTTP '+res.status+'). Проверьте переписку перед повтором.')}
+        if(!res.ok||data?.ok!==true)throw Error(data?.error||'Не удалось отправить сообщение.');
         input.value='';attachment.value='';showAttachment();
     }catch(e){failure=e.message||'Не удалось подтвердить отправку. Проверьте переписку перед повтором.';}
     finally{sending=false;button.disabled=false;input.disabled=false;attachment.disabled=false;await poll();if(failure){status.textContent=failure;window.alert(failure)}}
