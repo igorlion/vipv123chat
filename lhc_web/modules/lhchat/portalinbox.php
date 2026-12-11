@@ -295,6 +295,28 @@ body.vipv-mini-mode.vipv-mini-custom-surface{--vipv-surface:var(--mini-surface);
 body.vipv-mini-mode.vipv-mini-compact .vipv-client{padding:7px 10px}
 body.vipv-mini-mode.vipv-mini-compact .vipv-history{gap:5px;padding:10px!important}
 body.vipv-mini-mode.vipv-mini-compact .vipv-msg{padding:6px 9px!important}
+
+@media(max-width:767px){
+body.vipv-mini-mode{overflow:hidden!important}
+body.vipv-mini-mode .vip-shell,body.vipv-mini-mode .vip-main,body.vipv-mini-mode .vip-content{height:100%;min-height:0;max-height:100%;overflow:hidden}
+body.vipv-mini-mode .vip-rail,body.vipv-mini-mode .vip-header{display:none!important}
+body.vipv-mini-mode .vipv-inbox{height:100dvh!important;max-height:100dvh;min-height:0!important;display:flex;flex-direction:column;flex:1}
+body.vipv-mini-mode .vipv-clients{flex:1;min-height:0;width:100%;overflow-y:auto;overscroll-behavior:contain}
+body.vipv-mini-mode .vipv-inbox:not(.mobile-thread) .vipv-thread{display:none!important}
+body.vipv-mini-mode .vipv-inbox.mobile-thread .vipv-clients{display:none!important}
+body.vipv-mini-mode .vipv-inbox.mobile-thread .vipv-thread{display:flex!important;flex:1;min-height:0;width:100%;overflow:hidden}
+body.vipv-mini-mode .vipv-clients>form{padding:10px 12px 8px!important}
+body.vipv-mini-mode .vipv-clients>form input{font-size:16px;min-height:44px}
+body.vipv-mini-mode .vipv-filters{margin:0 8px 6px}
+body.vipv-mini-mode .vipv-filters button{min-height:40px;font-size:12px}
+body.vipv-mini-mode .vipv-client{margin:2px 8px;padding:10px 12px}
+body.vipv-mini-mode .vipv-thread>header{flex:none;min-height:54px;padding:8px 10px!important}
+body.vipv-mini-mode #vipv-back-list{min-width:44px;min-height:44px}
+body.vipv-mini-mode .vipv-history{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:10px!important;gap:8px}
+body.vipv-mini-mode #vipv-composer{flex:none;padding:8px!important}
+body.vipv-mini-mode #vipv-reply-text{font-size:16px;min-height:44px}
+body.vipv-mini-mode .vipv-icon-action{width:44px;height:44px;flex-basis:44px}
+}
 </style>
 <script>document.addEventListener('change',function(e){if(e.target.id==='vipv-attachment'){const n=document.getElementById('vipv-file-name');if(n)n.textContent=e.target.files[0]?'Вложение: '+e.target.files[0].name:''}});</script>
 <div class="vipv-toolbar d-flex flex-wrap gap-2 align-items-center mb-3"><h1 class="vipv-page-title mb-0 me-auto">Обращения клиентов</h1><button type="button" id="vipv-sound" class="btn btn-outline-secondary btn-sm" aria-pressed="false" title="Звук выключен" aria-label="Звук выключен"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3Zm13 0 5 6m0-6-5 6"/></svg></button><button type="button" id="vipv-desktop-notify" class="btn btn-outline-secondary btn-sm" aria-pressed="false" title="Уведомления выключены" aria-label="Уведомления выключены"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M6 8c0 7-3 7-3 9h14M10 20a2 2 0 0 0 4 0m-4-17a6 6 0 0 1 8 5c0 2 .2 3.5.6 4.6"/></svg></button><a id="vipv-refresh" class="btn btn-outline-secondary btn-sm" href="<?=$e($url.'?client='.$selected.'&q='.rawurlencode($search).'&page='.$page.'&filter='.$filter)?>" title="Обновить переписку" aria-label="Обновить переписку"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.5 8a7 7 0 0 1 12-2L20 9M4 15l2.5 3a7 7 0 0 0 12-2"/></svg></a><small id="vipv-sync-status" class="text-muted" role="status">Автообновление</small></div>
@@ -340,6 +362,7 @@ if(miniMode){document.body.classList.add('vipv-mini-mode');const outerHeader=[..
 if(miniMode){window.addEventListener('message',e=>{
 if(e.origin!==miniOrigin||e.source!==window.parent||e.data?.type!=='vpanel-support-appearance')return;
 const p=e.data, body=document.body;
+if(p.theme==='light'||p.theme==='dark')document.documentElement.dataset.theme=p.theme;
 const hex=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
 if(hex(p.accent))body.style.setProperty('--mini-accent',p.accent);else body.style.removeProperty('--mini-accent');
 if(hex(p.surface))body.style.setProperty('--mini-surface',p.surface);else body.style.removeProperty('--mini-surface');
