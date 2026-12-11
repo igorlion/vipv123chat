@@ -5,7 +5,7 @@ $vipvSettings=$Result['body_class']==='vipv-settings-page';
 $vipvInfra=$Result['body_class']==='vipv-infrastructure-page';
 $vipvTitle=$vipvInfra?'Инфраструктура':($vipvSettings?'Настройки':($vipvProfile?'Мой аккаунт':($vipvAccounts?'Клиенты':'Обращения клиентов')));
 $vipvUser=erLhcoreClassUser::instance();
-$vipvBuild=trim((string)@file_get_contents(dirname(__DIR__,3).'/settings/.vipv-build'));
+$vipvBuild=trim((string)@file_get_contents('/var/www/html/settings/.vipv-build'));
 if(!preg_match('/^[0-9a-f]{7,40}$/D',$vipvBuild))$vipvBuild='не определена';
 $vipvUrl=[erLhcoreClassDesign::class,'baseurl'];
 $vipvEsc=static fn($v)=>htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
