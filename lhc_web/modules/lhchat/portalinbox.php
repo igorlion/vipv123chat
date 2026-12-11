@@ -297,25 +297,26 @@ body.vipv-mini-mode.vipv-mini-compact .vipv-history{gap:5px;padding:10px!importa
 body.vipv-mini-mode.vipv-mini-compact .vipv-msg{padding:6px 9px!important}
 
 @media(max-width:767px){
-body.vipv-mini-mode{overflow:hidden!important}
-body.vipv-mini-mode .vip-shell,body.vipv-mini-mode .vip-main,body.vipv-mini-mode .vip-content{height:100%;min-height:0;max-height:100%;overflow:hidden}
-body.vipv-mini-mode .vip-rail,body.vipv-mini-mode .vip-header{display:none!important}
-body.vipv-mini-mode .vipv-inbox{height:100dvh!important;max-height:100dvh;min-height:0!important;display:flex;flex-direction:column;flex:1}
-body.vipv-mini-mode .vipv-clients{flex:1;min-height:0;width:100%;overflow-y:auto;overscroll-behavior:contain}
-body.vipv-mini-mode .vipv-inbox:not(.mobile-thread) .vipv-thread{display:none!important}
-body.vipv-mini-mode .vipv-inbox.mobile-thread .vipv-clients{display:none!important}
-body.vipv-mini-mode .vipv-inbox.mobile-thread .vipv-thread{display:flex!important;flex:1;min-height:0;width:100%;overflow:hidden}
-body.vipv-mini-mode .vipv-clients>form{padding:10px 12px 8px!important}
-body.vipv-mini-mode .vipv-clients>form input{font-size:16px;min-height:44px}
-body.vipv-mini-mode .vipv-filters{margin:0 8px 6px}
-body.vipv-mini-mode .vipv-filters button{min-height:40px;font-size:12px}
-body.vipv-mini-mode .vipv-client{margin:2px 8px;padding:10px 12px}
-body.vipv-mini-mode .vipv-thread>header{flex:none;min-height:54px;padding:8px 10px!important}
-body.vipv-mini-mode #vipv-back-list{min-width:44px;min-height:44px}
-body.vipv-mini-mode .vipv-history{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:10px!important;gap:8px}
-body.vipv-mini-mode #vipv-composer{flex:none;padding:8px!important}
-body.vipv-mini-mode #vipv-reply-text{font-size:16px;min-height:44px}
-body.vipv-mini-mode .vipv-icon-action{width:44px;height:44px;flex-basis:44px}
+body.vipv-mini-mode.vipv-mini-phone{overflow:hidden!important}
+body.vipv-mini-mode.vipv-mini-phone .vip-shell{height:100dvh;min-height:0;overflow:hidden}
+body.vipv-mini-mode.vipv-mini-phone .vip-main,body.vipv-mini-mode.vipv-mini-phone .vip-content{flex:1 1 0;min-height:0;overflow:hidden}
+body.vipv-mini-mode.vipv-mini-phone .vip-rail,body.vipv-mini-mode.vipv-mini-phone .vip-header{display:none!important}
+body.vipv-mini-mode.vipv-mini-phone .vipv-inbox{height:100dvh!important;max-height:100dvh;min-height:0!important;display:flex;flex-direction:column;flex:1}
+body.vipv-mini-mode.vipv-mini-phone .vipv-clients{flex:1;min-height:0;width:100%;overflow-y:auto;overscroll-behavior:contain}
+body.vipv-mini-mode.vipv-mini-phone .vipv-inbox:not(.mobile-thread) .vipv-thread{display:none!important}
+body.vipv-mini-mode.vipv-mini-phone .vipv-inbox.mobile-thread .vipv-clients{display:none!important}
+body.vipv-mini-mode.vipv-mini-phone .vipv-inbox.mobile-thread .vipv-thread{display:flex!important;flex:1;min-height:0;width:100%;overflow:hidden}
+body.vipv-mini-mode.vipv-mini-phone .vipv-clients>form{padding:10px 12px 8px!important}
+body.vipv-mini-mode.vipv-mini-phone .vipv-clients>form input{font-size:16px;min-height:44px}
+body.vipv-mini-mode.vipv-mini-phone .vipv-filters{margin:0 8px 6px}
+body.vipv-mini-mode.vipv-mini-phone .vipv-filters button{min-height:40px;font-size:12px}
+body.vipv-mini-mode.vipv-mini-phone .vipv-client{margin:2px 8px;padding:10px 12px}
+body.vipv-mini-mode.vipv-mini-phone .vipv-thread>header{flex:none;min-height:54px;padding:8px 10px!important}
+body.vipv-mini-mode.vipv-mini-phone #vipv-back-list{min-width:44px;min-height:44px}
+body.vipv-mini-mode.vipv-mini-phone .vipv-history{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:10px!important;gap:8px}
+body.vipv-mini-mode.vipv-mini-phone #vipv-composer{flex:none;padding:8px!important}
+body.vipv-mini-mode.vipv-mini-phone #vipv-reply-text{font-size:16px;min-height:44px}
+body.vipv-mini-mode.vipv-mini-phone .vipv-icon-action{width:44px;height:44px;flex-basis:44px}
 }
 </style>
 <script>document.addEventListener('change',function(e){if(e.target.id==='vipv-attachment'){const n=document.getElementById('vipv-file-name');if(n)n.textContent=e.target.files[0]?'Вложение: '+e.target.files[0].name:''}});</script>
@@ -362,6 +363,7 @@ if(miniMode){document.body.classList.add('vipv-mini-mode');const outerHeader=[..
 if(miniMode){window.addEventListener('message',e=>{
 if(e.origin!==miniOrigin||e.source!==window.parent||e.data?.type!=='vpanel-support-appearance')return;
 const p=e.data, body=document.body;
+body.classList.toggle('vipv-mini-phone',p.mobile===true);
 if(p.theme==='light'||p.theme==='dark')document.documentElement.dataset.theme=p.theme;
 const hex=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
 if(hex(p.accent))body.style.setProperty('--mini-accent',p.accent);else body.style.removeProperty('--mini-accent');
