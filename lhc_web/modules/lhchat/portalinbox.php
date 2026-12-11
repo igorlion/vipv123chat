@@ -269,6 +269,20 @@ body.vipv-mini-mode #vipv-composer{padding:12px!important;background:var(--vipv-
 body.vipv-mini-mode #vipv-reply-text{border-radius:18px;min-height:42px;height:42px;padding:10px 12px;background:var(--vipv-bg);border-color:var(--vipv-line);font-size:16px}
 body.vipv-mini-mode .vipv-icon-action{width:42px;height:42px;flex-basis:42px;border-radius:50%!important}
 body.vipv-mini-mode .vipv-thread-menu>summary{font-size:22px;border-radius:10px;padding:2px 9px}
+
+/* Messenger layout: remove duplicate administration chrome in embedded mode. */
+body.vipv-mini-mode .vipv-mini-outer-header,body.vipv-mini-mode .vipv-list-heading{display:none!important}
+body.vipv-mini-mode .vipv-clients{padding-top:8px}
+body.vipv-mini-mode .vipv-clients>form{padding:10px 16px 8px!important}
+body.vipv-mini-mode .vipv-clients>form input{border:0;background:var(--vipv-bg);border-radius:20px;padding:9px 15px;min-height:36px;font-size:13px}
+body.vipv-mini-mode .vipv-clients>form button[hidden]{display:none!important}
+body.vipv-mini-mode .vipv-filters{background:transparent;margin:0 12px 4px;padding:3px 4px 8px;gap:4px}
+body.vipv-mini-mode .vipv-filters button{flex:1;background:transparent;font-size:12px;padding:7px 5px}
+body.vipv-mini-mode .vipv-filters button[aria-pressed=true]{background:color-mix(in srgb,var(--vipv-accent) 10%,var(--vipv-surface));box-shadow:none}
+body.vipv-mini-mode .vipv-client{margin:2px 8px;padding:12px;border:0;border-radius:12px}
+body.vipv-mini-mode .vipv-client.active{background:color-mix(in srgb,var(--vipv-accent) 7%,var(--vipv-surface))}
+body.vipv-mini-mode .vipv-avatar{width:42px;height:42px;flex-basis:42px}
+body.vipv-mini-mode .vipv-inbox{height:100dvh!important}
 </style>
 <script>document.addEventListener('change',function(e){if(e.target.id==='vipv-attachment'){const n=document.getElementById('vipv-file-name');if(n)n.textContent=e.target.files[0]?'Вложение: '+e.target.files[0].name:''}});</script>
 <div class="vipv-toolbar d-flex flex-wrap gap-2 align-items-center mb-3"><h1 class="vipv-page-title mb-0 me-auto">Обращения клиентов</h1><button type="button" id="vipv-sound" class="btn btn-outline-secondary btn-sm" aria-pressed="false" title="Звук выключен" aria-label="Звук выключен"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3Zm13 0 5 6m0-6-5 6"/></svg></button><button type="button" id="vipv-desktop-notify" class="btn btn-outline-secondary btn-sm" aria-pressed="false" title="Уведомления выключены" aria-label="Уведомления выключены"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M6 8c0 7-3 7-3 9h14M10 20a2 2 0 0 0 4 0m-4-17a6 6 0 0 1 8 5c0 2 .2 3.5.6 4.6"/></svg></button><a id="vipv-refresh" class="btn btn-outline-secondary btn-sm" href="<?=$e($url.'?client='.$selected.'&q='.rawurlencode($search).'&page='.$page.'&filter='.$filter)?>" title="Обновить переписку" aria-label="Обновить переписку"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.5 8a7 7 0 0 1 12-2L20 9M4 15l2.5 3a7 7 0 0 0 12-2"/></svg></a><small id="vipv-sync-status" class="text-muted" role="status">Автообновление</small></div>
@@ -310,7 +324,7 @@ const root=document.getElementById('vipv-inbox'), status=document.getElementById
 if(!root||!status)return;
 const miniMode=new URLSearchParams(location.search).get('mini')==='1'&&window.parent!==window;
 const miniOrigin='https://vpanel.security12.tech';let miniVisible=false;
-if(miniMode){document.body.classList.add('vipv-mini-mode');window.addEventListener('message',e=>{if(e.origin===miniOrigin&&e.source===window.parent&&e.data?.type==='vpanel-support-visibility'){miniVisible=e.data.visible===true;if(miniVisible)markRead()}})}
+if(miniMode){document.body.classList.add('vipv-mini-mode');const outerHeader=[...document.querySelectorAll('header, .vip-header, .vip-topbar, .vip-head')].find(el=>!root.contains(el)&&!el.contains(root)&&el.textContent.includes('Обращения клиентов'));if(outerHeader)outerHeader.classList.add('vipv-mini-outer-header');window.addEventListener('message',e=>{if(e.origin===miniOrigin&&e.source===window.parent&&e.data?.type==='vpanel-support-visibility'){miniVisible=e.data.visible===true;if(miniVisible)markRead()}})}
 function miniReport(el){if(miniMode)window.parent.postMessage({type:'vipv-support-status',incoming:Number(el.dataset.incoming)||0,unread:Number(el.dataset.miniUnread)||0},miniOrigin)}
 const viewer=document.getElementById('vipv-image-viewer'),fullImage=document.getElementById('vipv-image-full'),original=document.getElementById('vipv-image-original');
 root.addEventListener('click',e=>{const a=e.target.closest('a.vipv-image-link');if(!a||!viewer?.showModal||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();fullImage.src=a.href;original.href=a.href;viewer.showModal()});
