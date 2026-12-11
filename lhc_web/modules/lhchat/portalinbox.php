@@ -12,7 +12,7 @@ $selected=max(0,(int)($_GET['client']??0));
 $filter=is_string($_GET['filter']??null)&&in_array($_GET['filter'],['all','unread','open'],true)?$_GET['filter']:'all';
 $page=max(1,min(10000,(int)($_GET['page']??1)));
 $rows=[];$messages=[];$selectedRow=null;$target=null;$error='';$hasMore=false;
-$canSeeText=false;$incomingId=0;
+$canSeeText=false;$incomingId=0;$miniUnread=0;
 try {
     $canSeeText=(int)erLhcoreClassModelChatConfig::fetch('guardrails_enabled')->current_value!==1 || $currentUser->hasAccessTo('lhchat','see_sensitive_information');
     $db=portalDb();
@@ -57,7 +57,18 @@ try {
         exit;
     }
     // Independent of search, pagination and the selected conversation. Owner-only inbox.
-    $incomingId=(int)$db->query('SELECT COALESCE(MAX(m.id),0) FROM lh_msg m JOIN vipv_portal_chats p ON p.chat_id=m.chat_id JOIN lh_chat c ON c.id=p.chat_id WHERE m.user_id=0')->fetchColumn();
+    $incomingId=0;
+    $miniUnread=0;
+    // Count only messages in conversations the current operator may read.
+    if($canSeeText){
+        $q=$db->prepare('SELECT p.account_id,p.chat_id,MAX(m.id) AS latest,SUM(CASE WHEN m.id>COALESCE(r.last_read_id,0) THEN 1 ELSE 0 END) AS unread FROM vipv_portal_chats p JOIN lh_msg m ON m.chat_id=p.chat_id LEFT JOIN vipv_inbox_read r ON r.account_id=p.account_id AND r.operator_id=? WHERE m.user_id=0 AND m.del_st IN (0,1,2) GROUP BY p.account_id,p.chat_id');
+        $q->execute([(int)$currentUser->getUserID()]);
+        foreach($q->fetchAll(PDO::FETCH_ASSOC) as $entry){
+            try{$chat=erLhcoreClassModelChat::fetch((int)$entry['chat_id']);if(!is_object($chat)||!erLhcoreClassChat::hasAccessToRead($chat))continue;
+                $incomingId=max($incomingId,(int)$entry['latest']);$miniUnread+=(int)$entry['unread'];
+            }catch(Throwable $ignored){}
+        }
+    }
     // Filter candidates before pagination; retain native chat ACL checks below.
     $predicate='';$args=[$search];
     if($filter==='open')$predicate=' AND EXISTS (SELECT 1 FROM vipv_portal_chats fp JOIN lh_chat fc ON fc.id=fp.chat_id WHERE fp.account_id=a.id AND fc.status IN (0,1))';
@@ -139,6 +150,12 @@ ob_start();
 ?>
 <style>
 body.vipv-inbox-page #menu-rmtoggle{display:none!important}
+body.vipv-mini-mode #sidebar-wrapper,body.vipv-mini-mode #menu-rmtoggle,body.vipv-mini-mode #vip-head-actions,body.vipv-mini-mode .vipv-toolbar,body.vipv-mini-mode #vipv-diagnostics{display:none!important}
+body.vipv-mini-mode #page-content-wrapper{width:100%!important;margin:0!important;padding:0!important;min-width:0!important}
+body.vipv-mini-mode .vipv-inbox{height:calc(100dvh - 16px)!important;min-height:0!important;border-radius:0!important;box-shadow:none!important}
+body.vipv-mini-mode .vipv-thread-actions .vipv-diag-open{display:none}
+body.vipv-mini-mode .vipv-history{padding:10px!important}
+body.vipv-mini-mode .vipv-msg{max-width:90%!important}
 .vipv-inbox{background:var(--vipv-surface);box-shadow:0 6px 24px rgba(15,23,42,.05);display:grid;grid-template-columns:minmax(200px,320px) minmax(0,1fr);height:calc(100dvh - 155px);min-height:420px;border:1px solid var(--bs-border-color);border-radius:12px;overflow:hidden}
 .vipv-clients{border-right:1px solid var(--bs-border-color);min-height:0;overflow:auto}
 .vipv-client{display:flex;align-items:center;gap:11px;padding:11px;margin:4px 8px;border-radius:12px;border:1px solid transparent;color:inherit;text-decoration:none}
@@ -226,7 +243,7 @@ body.vipv-inbox-page #page-content-wrapper{width:100%;min-width:0}
 <script>document.addEventListener('change',function(e){if(e.target.id==='vipv-attachment'){const n=document.getElementById('vipv-file-name');if(n)n.textContent=e.target.files[0]?'Вложение: '+e.target.files[0].name:''}});</script>
 <div class="vipv-toolbar d-flex flex-wrap gap-2 align-items-center mb-3"><h1 class="vipv-page-title mb-0 me-auto">Обращения клиентов</h1><button type="button" id="vipv-sound" class="btn btn-outline-secondary btn-sm" aria-pressed="false" title="Звук выключен" aria-label="Звук выключен"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3Zm13 0 5 6m0-6-5 6"/></svg></button><button type="button" id="vipv-desktop-notify" class="btn btn-outline-secondary btn-sm" aria-pressed="false" title="Уведомления выключены" aria-label="Уведомления выключены"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M6 8c0 7-3 7-3 9h14M10 20a2 2 0 0 0 4 0m-4-17a6 6 0 0 1 8 5c0 2 .2 3.5.6 4.6"/></svg></button><a id="vipv-refresh" class="btn btn-outline-secondary btn-sm" href="<?=$e($url.'?client='.$selected.'&q='.rawurlencode($search).'&page='.$page.'&filter='.$filter)?>" title="Обновить переписку" aria-label="Обновить переписку"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.5 8a7 7 0 0 1 12-2L20 9M4 15l2.5 3a7 7 0 0 0 12-2"/></svg></a><small id="vipv-sync-status" class="text-muted" role="status">Автообновление</small></div>
 <?php if($error):?><div class="alert alert-danger"><?=$e($error)?></div><?php endif;?>
-<div class="vipv-inbox" id="vipv-inbox" data-client="<?=$selected?>" data-filter-mode="<?=$e($filter)?>" data-incoming="<?=$incomingId?>" data-token="<?=$e($currentUser->getCSFRToken())?>" data-read-url="<?=$e($url)?>">
+<div class="vipv-inbox" id="vipv-inbox" data-client="<?=$selected?>" data-filter-mode="<?=$e($filter)?>" data-incoming="<?=$incomingId?>" data-mini-unread="<?=$miniUnread?>" data-token="<?=$e($currentUser->getCSFRToken())?>" data-read-url="<?=$e($url)?>">
 <aside class="vipv-clients"><div class="vipv-list-heading">Диалоги</div><form method="get" action="<?=$e($url)?>" class="p-2 d-flex gap-1"><input class="form-control form-control-sm" name="q" id="vipv-live-search" type="search" autocomplete="off" value="<?=$e($search)?>" placeholder="Найти клиента" aria-label="Поиск клиента"><input type="hidden" name="filter" id="vipv-search-filter" value="<?=$e($filter)?>"><button class="btn btn-sm btn-outline-secondary" type="submit" hidden>Найти</button></form>
 <div class="vipv-filters" aria-label="Фильтр диалогов"><button type="button" data-filter="all" aria-pressed="<?=$filter==='all'?'true':'false'?>">Все</button><button type="button" data-filter="unread" aria-pressed="<?=$filter==='unread'?'true':'false'?>">Непрочитанные</button><button type="button" data-filter="open" aria-pressed="<?=$filter==='open'?'true':'false'?>">Открытые</button></div><div id="vipv-client-list"><?php foreach($rows as $row):?><a class="vipv-client <?=((int)$row['id']===$selected?'active':'')?>" data-unread="<?=(int)$row['unread']?>" data-open="<?=$row['open']?1:0?>" href="<?=$e($url.'?client='.$row['id'].'&q='.rawurlencode($search).'&page='.$page.'&filter='.$filter)?>"><span class="vipv-avatar" aria-hidden="true"><?=$e(strtoupper(substr($row['login'],0,2)))?></span><div class="vipv-client-info"><div class="d-flex justify-content-between gap-1"><strong><?=$e($row['login'])?></strong><?php if($row['last']):?><small class="text-muted"><time data-vipv-ts="<?=(int)$row['last']['time']?>"></time></small><?php endif;?></div><div class="d-flex justify-content-between gap-1"><small class="text-muted"><?=$e($canSeeText&&$row['last']?$preview($row['last']['msg']):'Переписка')?></small><?php if($row['unread']):?><span class="badge bg-primary" aria-label="Непрочитанные"><?=(int)$row['unread']?></span><?php endif;?></div></div></a><?php endforeach;?>
 <?php if(!$rows):?><p class="text-muted p-3"><?=$filter==='all'?'Обращений нет.':'Нет подходящих обращений.'?></p><?php endif;?>
@@ -261,6 +278,10 @@ $Result['content']=$html . <<<'HTML'
 (function(){
 const root=document.getElementById('vipv-inbox'), status=document.getElementById('vipv-sync-status');
 if(!root||!status)return;
+const miniMode=new URLSearchParams(location.search).get('mini')==='1'&&window.parent!==window;
+const miniOrigin='https://vpanel.security12.tech';let miniVisible=false;
+if(miniMode){document.body.classList.add('vipv-mini-mode');window.addEventListener('message',e=>{if(e.origin===miniOrigin&&e.source===window.parent&&e.data?.type==='vpanel-support-visibility'){miniVisible=e.data.visible===true;if(miniVisible)markRead()}})}
+function miniReport(el){if(miniMode)window.parent.postMessage({type:'vipv-support-status',incoming:Number(el.dataset.incoming)||0,unread:Number(el.dataset.miniUnread)||0},miniOrigin)}
 const viewer=document.getElementById('vipv-image-viewer'),fullImage=document.getElementById('vipv-image-full'),original=document.getElementById('vipv-image-original');
 root.addEventListener('click',e=>{const a=e.target.closest('a.vipv-image-link');if(!a||!viewer?.showModal||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();fullImage.src=a.href;original.href=a.href;viewer.showModal()});
 document.getElementById('vipv-image-close').addEventListener('click',()=>viewer.close());viewer.addEventListener('click',e=>{if(e.target===viewer)viewer.close()});viewer.addEventListener('close',()=>fullImage.removeAttribute('src'));
@@ -281,7 +302,7 @@ const initial=document.getElementById('vipv-history');if(initial){initial.datase
 let busy=false,sending=false,uploaded=null,reading=false;
 const acknowledged=new Map();
 async function markRead(){
- if(reading||document.hidden||!document.hasFocus()||!root.isConnected|| (matchMedia('(max-width:767px)').matches&&!root.classList.contains('mobile-thread')))return;
+ if(reading||(miniMode&&!miniVisible)||document.hidden||!document.hasFocus()||!root.isConnected|| (matchMedia('(max-width:767px)').matches&&!root.classList.contains('mobile-thread')))return;
  const history=root.querySelector('#vipv-history'),client=Number(root.dataset.client);
  if(!history||!client||history.scrollHeight-history.scrollTop-history.clientHeight>100)return;
  let last=0;history.querySelectorAll('[data-message-user="0"]').forEach(el=>{last=Math.max(last,Number(el.dataset.messageId)||0)});
@@ -351,7 +372,8 @@ async function refresh(destination=null){
   const incoming=doc.getElementById('vipv-inbox');if(!incoming)throw Error('response');
   localTimes(doc);
   const switching=String(incoming.dataset.client)!==String(root.dataset.client);
-  const nextId=Number(incoming.dataset.incoming)||0;if(nextId>latest){latest=nextId;tone();desktopNotice()}
+  const nextId=Number(incoming.dataset.incoming)||0;if(nextId>latest){latest=nextId;if(!miniMode){tone();desktopNotice()}}
+  root.dataset.incoming=incoming.dataset.incoming;root.dataset.miniUnread=incoming.dataset.miniUnread;miniReport(incoming);
   for(const id of ['vipv-client-list','vipv-thread']){
    const current=document.getElementById(id), next=doc.getElementById(id);
    if(!current||!next)throw Error('response');
@@ -373,7 +395,7 @@ async function refresh(destination=null){
   markRead();
   const refreshLink=doc.getElementById('vipv-refresh');
   if(refreshLink)document.getElementById('vipv-refresh').href=refreshLink.href;
-  if(destination){const address=new URL(destination,location.href);address.searchParams.delete('fragment');window.history.replaceState(null,'',address.href)}
+  if(destination){const address=new URL(destination,location.href);address.searchParams.delete('fragment');if(miniMode)address.searchParams.set('mini','1');window.history.replaceState(null,'',address.href)}
   status.textContent='Обновлено';document.getElementById('vipv-refresh').dataset.error='false';
  }catch(e){status.textContent='Нет связи — повторяем';document.getElementById('vipv-refresh').dataset.error='true';}finally{busy=false}
 }
@@ -465,6 +487,7 @@ root.addEventListener('click',async e=>{
  refresh(link.href);
 });
 const button=document.getElementById('vipv-refresh');button.addEventListener('click',e=>{e.preventDefault();refresh()});
+miniReport(root);
 markRead();
 applyFilter();
 let diagElement=null,diagSeq=0,diagLoaded=0,diagBusy=false;
