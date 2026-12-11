@@ -427,7 +427,7 @@ const liveSearch=document.getElementById('vipv-live-search');
 function queueSearch(delay=300){clearTimeout(searchTimer);searchPending=true;searchTimer=setTimeout(runSearch,delay)}
 async function runSearch(){if(busy||sending){queueSearch(150);return}searchPending=false;const u=new URL(document.getElementById('vipv-refresh').href,location.href);u.searchParams.set('q',liveSearch.value.trim());u.searchParams.set('page','1');await refresh(u.href);}
 liveSearch.addEventListener('input',()=>queueSearch());liveSearch.addEventListener('search',()=>queueSearch(0));liveSearch.form.addEventListener('submit',e=>{e.preventDefault();queueSearch(0)});
-async function refresh(destination=null){
+async function refresh(destination=null,openThread=false){
  if(busy||sending||!root.isConnected||(!destination&&searchPending))return;
  busy=true;
  try{
@@ -459,6 +459,7 @@ async function refresh(destination=null){
   if(switching){previewFile();fitReply()}
   diagTick();
   root.dataset.token=incoming.dataset.token;root.dataset.filterMode=incoming.dataset.filterMode;applyFilter();
+  if(openThread){const h=root.querySelector('#vipv-history');if(h){h.dataset.follow='1';pinBottom(h);requestAnimationFrame(()=>{if(h.isConnected&&h.dataset.follow==='1'){pinBottom(h);markRead()}})}}
   markRead();
   const refreshLink=doc.getElementById('vipv-refresh');
   if(refreshLink)document.getElementById('vipv-refresh').href=refreshLink.href;
@@ -551,7 +552,8 @@ root.addEventListener('click',async e=>{
  if((draft?.value.trim()||file?.files.length||uploaded)&&!window.confirm('Есть неотправленный ответ. Переключиться и очистить черновик?'))return;
  if(draft)draft.value='';if(file)file.value='';uploaded=null;previewFile();fitReply();
  root.classList.add('mobile-thread');
- refresh(link.href);
+ const h=root.querySelector('#vipv-history');if(h){h.dataset.follow='1';pinBottom(h)}
+ refresh(link.href,true);
 });
 const button=document.getElementById('vipv-refresh');button.addEventListener('click',e=>{e.preventDefault();refresh()});
 miniReport(root);
