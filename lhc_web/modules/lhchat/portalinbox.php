@@ -239,6 +239,36 @@ body.vipv-inbox-page #page-content-wrapper{width:100%;min-width:0}
 
 .vip-content .vipv-history{background:var(--vipv-bg);gap:5px}.vip-content .vipv-msg{padding:6px 9px;max-width:min(82%,420px);border-radius:13px 13px 13px 4px;background:var(--vipv-surface);font-size:14px;box-shadow:0 1px 2px #0001}.vip-content .vipv-msg.op{border-radius:13px 13px 4px 13px;background:var(--vipv-selected)}.vip-content .vipv-msg .vipv-image{width:auto;height:auto;max-width:100%;max-height:210px;object-fit:contain;display:block;margin:0}.vipv-image-link{width:fit-content;max-width:100%;line-height:0;margin:0}.vipv-delete-attachment{display:block;margin-left:auto;border:0;background:transparent;color:var(--vipv-muted);font-size:11px;padding:5px 0}.vip-content .vipv-msg small{font-size:10px;margin-top:2px}
 @media(max-width:767px){.vip-content .vipv-history{padding:8px 10px}.vip-content .vipv-msg{max-width:80%}.vip-content .vipv-msg .vipv-image{max-height:190px}.vip-content #vipv-reply-text{min-height:36px;height:36px;line-height:20px;padding:7px 10px;border-radius:18px}.vipv-icon-action{width:36px;height:36px;flex-basis:36px;border-radius:50%!important}.vipv-file-action{border:0}.vip-content #vipv-composer{padding:6px 8px!important}}
+
+/* Mini window only: keep the full inbox and its behavior intact. */
+body.vipv-mini-mode{background:var(--vipv-surface)!important}
+body.vipv-mini-mode .vip-content{padding:0!important;margin:0!important;min-height:0!important}
+body.vipv-mini-mode .vipv-inbox{height:100dvh!important;border:0!important;background:var(--vipv-surface);overflow:hidden}
+body.vipv-mini-mode .vipv-clients{padding:4px 0 12px;border:0;background:var(--vipv-surface)}
+body.vipv-mini-mode .vipv-list-heading{font-size:13px;font-weight:650;letter-spacing:0;padding:16px 18px 4px;color:var(--vipv-muted)}
+body.vipv-mini-mode .vipv-clients>form{padding:8px 16px 12px!important;gap:8px!important}
+body.vipv-mini-mode .vipv-clients>form input{border:1px solid var(--vipv-line);border-radius:12px;padding:10px 12px;font-size:14px;min-width:0}
+body.vipv-mini-mode .vipv-clients>form button{border-radius:12px;font-size:13px}
+body.vipv-mini-mode .vipv-filters{margin:0 16px 10px;padding:4px;gap:3px;background:var(--vipv-bg);border:0;border-radius:12px}
+body.vipv-mini-mode .vipv-filters button{border:0;border-radius:9px;padding:9px 5px;font-size:11px}
+body.vipv-mini-mode .vipv-filters button[aria-pressed=true]{background:var(--vipv-surface);color:var(--vipv-accent);box-shadow:0 1px 5px #0001}
+body.vipv-mini-mode .vipv-client{margin:5px 12px;padding:12px;gap:12px;border-radius:14px;border:1px solid transparent;background:transparent}
+body.vipv-mini-mode .vipv-client:hover{background:var(--vipv-bg)}
+body.vipv-mini-mode .vipv-client.active{background:color-mix(in srgb,var(--vipv-accent) 9%,var(--vipv-surface));border-color:color-mix(in srgb,var(--vipv-accent) 20%,transparent)}
+body.vipv-mini-mode .vipv-avatar{width:38px;height:38px;flex-basis:38px;background:color-mix(in srgb,var(--vipv-accent) 13%,var(--vipv-surface));color:var(--vipv-accent)}
+body.vipv-mini-mode .vipv-client-info strong{font-size:14px;font-weight:650}
+body.vipv-mini-mode .vipv-client-info small{font-size:12px;color:var(--vipv-muted)}
+body.vipv-mini-mode .vipv-thread>header{min-height:60px;padding:10px 14px!important;background:var(--vipv-surface);border-color:var(--vipv-line)!important}
+body.vipv-mini-mode .vipv-thread>header strong{font-size:15px}
+body.vipv-mini-mode #vipv-back-list{border:0;border-radius:10px;font-size:24px;line-height:1;padding:4px 9px}
+body.vipv-mini-mode .vipv-history{padding:16px 14px!important;gap:9px;background:color-mix(in srgb,var(--vipv-bg) 65%,var(--vipv-surface))}
+body.vipv-mini-mode .vipv-msg{padding:9px 12px!important;max-width:86%!important;border-radius:15px 15px 15px 5px!important;background:var(--vipv-surface);font-size:14px;line-height:1.55;box-shadow:none;border:1px solid var(--vipv-line)}
+body.vipv-mini-mode .vipv-msg.op{border-radius:15px 15px 5px 15px!important;background:color-mix(in srgb,var(--vipv-accent) 13%,var(--vipv-surface));border-color:transparent;color:inherit}
+body.vipv-mini-mode .vipv-msg small{font-size:10px;color:var(--vipv-muted);margin-top:4px}
+body.vipv-mini-mode #vipv-composer{padding:12px!important;background:var(--vipv-surface);border-color:var(--vipv-line)!important}
+body.vipv-mini-mode #vipv-reply-text{border-radius:18px;min-height:42px;height:42px;padding:10px 12px;background:var(--vipv-bg);border-color:var(--vipv-line);font-size:16px}
+body.vipv-mini-mode .vipv-icon-action{width:42px;height:42px;flex-basis:42px;border-radius:50%!important}
+body.vipv-mini-mode .vipv-thread-menu>summary{font-size:22px;border-radius:10px;padding:2px 9px}
 </style>
 <script>document.addEventListener('change',function(e){if(e.target.id==='vipv-attachment'){const n=document.getElementById('vipv-file-name');if(n)n.textContent=e.target.files[0]?'Вложение: '+e.target.files[0].name:''}});</script>
 <div class="vipv-toolbar d-flex flex-wrap gap-2 align-items-center mb-3"><h1 class="vipv-page-title mb-0 me-auto">Обращения клиентов</h1><button type="button" id="vipv-sound" class="btn btn-outline-secondary btn-sm" aria-pressed="false" title="Звук выключен" aria-label="Звук выключен"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3Zm13 0 5 6m0-6-5 6"/></svg></button><button type="button" id="vipv-desktop-notify" class="btn btn-outline-secondary btn-sm" aria-pressed="false" title="Уведомления выключены" aria-label="Уведомления выключены"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M6 8c0 7-3 7-3 9h14M10 20a2 2 0 0 0 4 0m-4-17a6 6 0 0 1 8 5c0 2 .2 3.5.6 4.6"/></svg></button><a id="vipv-refresh" class="btn btn-outline-secondary btn-sm" href="<?=$e($url.'?client='.$selected.'&q='.rawurlencode($search).'&page='.$page.'&filter='.$filter)?>" title="Обновить переписку" aria-label="Обновить переписку"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.5 8a7 7 0 0 1 12-2L20 9M4 15l2.5 3a7 7 0 0 0 12-2"/></svg></a><small id="vipv-sync-status" class="text-muted" role="status">Автообновление</small></div>
