@@ -288,12 +288,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if($attempts>15)throw new DomainException('Слишком много новых обращений. Повторите через несколько минут.');
             $db->prepare('DELETE FROM vipv_contact_rate WHERE bucket<?')->execute([$bucket-144]);
             // Generated independent credentials; no identity or subscription privileges are inherited.
-            $login='guest-'.bin2hex(random_bytes(8));
-            $password='A9'.bin2hex(random_bytes(16));
+            $base=strtr(mb_strtolower($name,'UTF-8'),[
+                'а'=>'a','б'=>'b','в'=>'v','г'=>'g','д'=>'d','е'=>'e','ё'=>'yo','ж'=>'zh','з'=>'z','и'=>'i','й'=>'y','к'=>'k','л'=>'l','м'=>'m','н'=>'n','о'=>'o','п'=>'p','р'=>'r','с'=>'s','т'=>'t','у'=>'u','ф'=>'f','х'=>'h','ц'=>'ts','ч'=>'ch','ш'=>'sh','щ'=>'sch','ъ'=>'','ы'=>'y','ь'=>'','э'=>'e','ю'=>'yu','я'=>'ya'
+            ]);
+            $base=trim(substr(preg_replace('/[^a-z0-9]+/','-',$base),0,24),'-');
+            if($base==='')$base='client';
+            // Twelve random characters; retain the existing password policy.
+            $alphabet='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+            do {
+                $password='';
+                for($i=0;$i<12;$i++)$password.=$alphabet[random_int(0,strlen($alphabet)-1)];
+            }while(!preg_match('/[A-Z]/',$password)||!preg_match('/[0-9]/',$password));
             $db->beginTransaction();
             $q=$db->prepare('INSERT INTO vipv_portal_accounts(login,password_hash) VALUES (?,?)');
-            $q->execute([$login,portalAccountPassword($password)]);
+            $q->execute(['guest-'.bin2hex(random_bytes(16)),portalAccountPassword($password)]);
             $accountId=(int)$db->lastInsertId();
+            // The account number is unique; retry if a manually created login already uses it.
+            $q=$db->prepare('UPDATE vipv_portal_accounts SET login=? WHERE id=?');
+            for($attempt=0;$attempt<10;$attempt++){
+                $login=$base.$accountId.($attempt?'-'.random_int(100,999):'');
+                try{$q->execute([$login,$accountId]);break;}
+                catch(PDOException $ex){if((int)($ex->errorInfo[1]??0)!==1062||$attempt===9)throw $ex;}
+            }
             $q=$db->prepare("INSERT INTO vipv_portal_account_details(account_id,display_name,notes,rw_panel,rw_user_uuid) VALUES (?,?,'','','')");
             $q->execute([$accountId,$name]);$db->commit();
             session_regenerate_id(true);
