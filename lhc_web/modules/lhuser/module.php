@@ -80,6 +80,7 @@ $ViewList['avatarbuilder'] = array(
 
 $ViewList['portalinfrastructure'] = array('params'=>array(),'uparams'=>array(),'functions'=>array('selfedit'));
 
+$ViewList['portaloperators'] = array('params'=>array(),'uparams'=>array(),'functions'=>array('createuser','edituser','editusergroupall'));
 $ViewList['portalsettings'] = array('params'=>array(),'uparams'=>array(),'functions'=>array('selfedit'));
 
 $ViewList['portalprofile'] = array('params'=>array(),'uparams'=>array(),'functions'=>array('selfedit'));
