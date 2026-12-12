@@ -83,6 +83,26 @@ class erLhcoreClassModule{
                 }
             }
 
+            // The simplified support workspace is the only operator UI.
+            // Retain native ACL and object checks for the endpoints it uses.
+            if (isset($currentUser) && $currentUser->isLogged() && (int)$currentUser->getUserID() !== 1) {
+                $operatorRoutes = [
+                    'chat' => ['portalinbox','addmsgadmin','closechatadmin'],
+                    'file' => ['uploadfileadmin','downloadfile'],
+                    'user' => ['login','logout','portalprofile','updatepassword']
+                ];
+                if (!in_array(self::$currentView, $operatorRoutes[self::$currentModuleName] ?? [], true)) {
+                    if ($_SERVER['REQUEST_METHOD'] === 'GET' && $currentUser->hasAccessTo('lhchat','use')) {
+                        self::redirect('chat/portalinbox');
+                    } else {
+                        http_response_code(403);
+                        header('Content-Type: text/plain; charset=UTF-8');
+                        echo 'Доступ разрешён только владельцу.';
+                    }
+                    exit;
+                }
+            }
+
             if (isset($Params['module']['limitations']))
             {
             	// Just to start session
