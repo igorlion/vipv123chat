@@ -9,7 +9,23 @@ $tab=is_string($_GET['tab']??null)&&in_array($_GET['tab'],['profile','password',
 $errors=[];
 if($_SERVER['REQUEST_METHOD']==='POST'){
     if(!is_string($_POST['csfr_token']??null)||!$currentUser->validateCSFRToken($_POST['csfr_token'])){http_response_code(403);exit('Invalid CSRF token');}
-    if($tab!=='password'){http_response_code(400);exit;}
+    if($tab==='profile'){
+        try{
+            $values=[];
+            foreach(['name','surname','chat_nickname'] as $field){
+                $value=$_POST[$field]??null;
+                if(!is_string($value)||!mb_check_encoding($value,'UTF-8')||mb_strlen($value)>50||preg_match('/[\x00-\x1f\x7f]/',$value))throw new DomainException('Проверь имя: не более 50 символов в каждом поле.');
+                $values[$field]=trim($value);
+            }
+            if($values['name']==='')throw new DomainException('Укажи имя.');
+            foreach($values as $field=>$value)$user->{$field}=$value;
+            $user->updateThis(['update'=>['name','surname','chat_nickname']]);
+            $_SESSION['vipv_name_saved']=true;
+            header('Location: '.$url.'?tab=profile',true,303);exit;
+        }catch(DomainException $ex){$errors=[$ex->getMessage()];}
+        catch(Throwable $ex){$errors=['Не удалось сохранить имя.'];}
+    }elseif($tab!=='password'){http_response_code(400);exit;}
+    else {
     try{
         foreach(['OldPassword','NewPassword','NewPassword1'] as $key)if(!is_string($_POST[$key]??null)||strlen($_POST[$key])>72)throw new DomainException('Проверьте пароль.');
         if(!password_verify($_POST['OldPassword'],$user->password))throw new DomainException('Текущий пароль неверен.');
@@ -25,6 +41,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         }
     }catch(DomainException $ex){$errors=[$ex->getMessage()];}
     catch(Throwable $ex){error_log('vipv profile: '.get_class($ex));$errors=['Не удалось завершить изменение. Проверьте вход с новым паролем перед повтором.'];}
+    }
 }
 ob_start();
 ?>
@@ -34,7 +51,13 @@ ob_start();
 <div class="vip-profile-page"><nav class="profile-tabs"><?php foreach(['profile'=>'Мой профиль','password'=>'Пароль','notifications'=>'Уведомления'] as $key=>$title):?><a class="btn <?=$tab===$key?'active':''?>" href="<?=$e($url.'?tab='.$key)?>"><?=$e($title)?></a><?php endforeach;?></nav>
 <?php if($tab==='profile'):?>
 <div class="card"><h2>Мой профиль</h2><div class="profile-fields">
-<div class="profile-field"><small>Имя</small><strong><?=$e(trim($user->name.' '.$user->surname)?:'Не указано')?></strong></div>
+<?php if(!empty($_SESSION['vipv_name_saved'])):unset($_SESSION['vipv_name_saved']);?><p class="alert-success">Имя сохранено.</p><?php endif;?>
+<?php foreach($errors as $err):?><p class="alert alert-danger"><?=$e($err)?></p><?php endforeach;?>
+<form class="profile-form" method="post" action="<?=$e($url.'?tab=profile')?>"><input type="hidden" name="csfr_token" value="<?=$e($currentUser->getCSFRToken())?>">
+<div><label>Имя<input class="form-control" name="name" required maxlength="50" value="<?=$e($user->name)?>"></label></div>
+<div><label>Фамилия<input class="form-control" name="surname" maxlength="50" value="<?=$e($user->surname)?>"></label></div>
+<div><label>Имя в переписке<input class="form-control" name="chat_nickname" maxlength="50" value="<?=$e($user->chat_nickname)?>"></label><small>Если не указано, используется имя и фамилия.</small></div>
+<button class="btn btn-primary">Сохранить имя</button></form>
 <div class="profile-field"><small>Логин</small><strong><?=$e($user->username)?></strong></div>
 <div class="profile-field"><small>Email</small><strong><?=$e($user->email?:'Не указан')?></strong></div>
 <div class="profile-field"><small>Роль</small><strong>Администратор</strong></div></div></div>
