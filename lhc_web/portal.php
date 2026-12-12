@@ -89,7 +89,7 @@ function portalSend(int $accountId, string $message, ?array $upload = null): voi
         $chat->has_unread_messages = 1;
         $chat->unanswered_chat = (int)$chat->status === 0 ? 1 : 0;
         $chat->updateThis(['update'=>['last_user_msg_time','lsync','last_msg_id','has_unread_messages','unanswered_chat']]);
-        if($telegramReady)vipvTelegramEnqueue($db,(int)$msg->id,$accountId);
+        if($telegramReady){try{vipvTelegramEnqueue($db,(int)$msg->id,$accountId);}catch(Throwable $e){error_log('vipv Telegram enqueue unavailable');}}
         $db->commit();
     } catch (Throwable $e) {
         $db->rollBack();
