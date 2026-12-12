@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-// Local development prototype. No public registration or chat access yet.
+// Private support accounts and rate-limited first-contact registration.
 require_once __DIR__.'/lib/vipv/accounts.php';
 require_once __DIR__.'/lib/vipv/attachments.php';
 function esc(string $value): string {
@@ -192,6 +192,8 @@ if (isset($_SESSION['account_id'])) {
 if (!isset($_GET['history'])) $_SESSION['last_seen'] = time();
 $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 $error = '';
+$entryMode=($_GET['start']??'')==='1'?'start':(($_GET['login']??'')==='1'?'login':'welcome');
+if(!isset($_SESSION['account_id'])&&$entryMode==='start')$_SESSION['contact_started']??=time();
 $nonce = base64_encode(random_bytes(18));
 header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-$nonce'; worker-src 'self'; manifest-src 'self'; connect-src 'self'; img-src 'self' blob:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
 if (isset($_GET['image']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
@@ -260,7 +262,53 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         catch(Throwable $ex){error_log('vipv delete attachment: '.get_class($ex));http_response_code(503);echo '{"ok":false}';}
         exit;
     }
-    if (($_POST['action'] ?? '') === 'change-password') {
+    if (($_POST['action'] ?? '') === 'first-contact') {
+        $entryMode='start';
+        if(isset($_SESSION['account_id'])){header('Location: /portal.php',true,303);exit;}
+        $db=null;
+        try{
+            $name=is_string($_POST['contact_name']??null)?trim($_POST['contact_name']):'';
+            $message=is_string($_POST['message']??null)?trim($_POST['message']):'';
+            if(!mb_check_encoding($name,'UTF-8')||mb_strlen($name)<1||mb_strlen($name)>60||preg_match('/[\x00-\x1f\x7f]/',$name))throw new DomainException('Укажите имя (до 60 символов).');
+            if(!mb_check_encoding($message,'UTF-8')||mb_strlen($message)<5||mb_strlen($message)>420)throw new DomainException('Опишите проблему: от 5 до 420 символов.');
+            if(!empty($_POST['website'])||time()-(int)($_SESSION['contact_started']??time())<3)throw new DomainException('Повторите отправку через несколько секунд.');
+            if(time()-(int)($_SESSION['last_contact_attempt']??0)<30)throw new DomainException('Повторите попытку через 30 секунд.');
+            $_SESSION['last_contact_attempt']=time();
+            $db=portalDb();
+            // The direct peer is intentional: never trust unverified forwarding headers.
+            $peer=hash('sha256',(string)($_SERVER['REMOTE_ADDR']??'unknown'));
+            $db->exec("CREATE TABLE IF NOT EXISTS vipv_contact_rate (peer CHAR(64) CHARACTER SET ascii PRIMARY KEY,bucket BIGINT UNSIGNED NOT NULL,attempts INT UNSIGNED NOT NULL) ENGINE=InnoDB");
+            $db->exec("CREATE TABLE IF NOT EXISTS vipv_portal_account_details (account_id BIGINT UNSIGNED PRIMARY KEY,display_name VARCHAR(120) NOT NULL DEFAULT '',notes TEXT NOT NULL,rw_panel VARCHAR(64) NOT NULL DEFAULT '',rw_user_uuid VARCHAR(36) CHARACTER SET ascii NOT NULL DEFAULT '',CONSTRAINT vipv_details_account_fk FOREIGN KEY(account_id) REFERENCES vipv_portal_accounts(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+            $bucket=intdiv(time(),600);
+            $db->beginTransaction();
+            $q=$db->prepare('INSERT INTO vipv_contact_rate(peer,bucket,attempts) VALUES (?,?,1) ON DUPLICATE KEY UPDATE attempts=IF(bucket=VALUES(bucket),attempts+1,1),bucket=VALUES(bucket)');
+            $q->execute([$peer,$bucket]);
+            $q=$db->prepare('SELECT attempts FROM vipv_contact_rate WHERE peer=?');$q->execute([$peer]);$attempts=(int)$q->fetchColumn();
+            $db->commit();
+            if($attempts>15)throw new DomainException('Слишком много новых обращений. Повторите через несколько минут.');
+            $db->prepare('DELETE FROM vipv_contact_rate WHERE bucket<?')->execute([$bucket-144]);
+            // Generated independent credentials; no identity or subscription privileges are inherited.
+            $login='guest-'.bin2hex(random_bytes(8));
+            $password='A9'.bin2hex(random_bytes(16));
+            $db->beginTransaction();
+            $q=$db->prepare('INSERT INTO vipv_portal_accounts(login,password_hash) VALUES (?,?)');
+            $q->execute([$login,portalAccountPassword($password)]);
+            $accountId=(int)$db->lastInsertId();
+            $q=$db->prepare("INSERT INTO vipv_portal_account_details(account_id,display_name,notes,rw_panel,rw_user_uuid) VALUES (?,?,'','','')");
+            $q->execute([$accountId,$name]);$db->commit();
+            session_regenerate_id(true);
+            $_SESSION=['account_id'=>$accountId,'login'=>$login,'auth_version'=>0,'csrf'=>bin2hex(random_bytes(32)),'last_seen'=>time(),'remember_until'=>time()+2592000,'new_contact_password'=>$password];
+            portalSessionCookie($_SESSION['remember_until']);
+            setcookie('VIPVLOGIN',$login,['expires'=>$_SESSION['remember_until'],'path'=>'/portal.php','secure'=>session_get_cookie_params()['secure'],'httponly'=>true,'samesite'=>'Strict']);
+            try{portalSend($accountId,'Имя: '.$name."\n\n".$message);}
+            catch(Throwable $ex){$_SESSION['contact_draft']='Имя: '.$name."\n\n".$message;error_log('vipv first contact send: '.get_class($ex));}
+            header('Location: /portal.php',true,303);exit;
+        }catch(Throwable $ex){
+            if($db&&$db->inTransaction())$db->rollBack();
+            $error=$ex instanceof DomainException?$ex->getMessage():'Не удалось создать обращение. Повторите попытку позже.';
+            if(!($ex instanceof DomainException))error_log('vipv first contact: '.get_class($ex));
+        }
+    } elseif (($_POST['action'] ?? '') === 'change-password') {
         if (!isset($_SESSION['account_id'])) {http_response_code(403);exit;}
         $db=null;
         try {
@@ -324,6 +372,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             if (($message === '' && $upload === null) || mb_strlen($message) > 500) throw new DomainException('Введите сообщение до 500 символов или прикрепите изображение.');
             portalSend((int)$_SESSION['account_id'], $message, $upload);
+            unset($_SESSION['contact_draft']);
             if ($ajax) {
                 header('Content-Type: application/json; charset=UTF-8');
                 echo json_encode(['ok'=>true]); exit;
@@ -339,6 +388,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } else {
+    $entryMode='login';
     $login = is_string($_POST['login'] ?? null) ? trim($_POST['login']) : '';
     $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
     try {
@@ -386,7 +436,7 @@ if (isset($_SESSION['account_id'])) {
 }
 ?>
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>vipv123chat — Поддержка</title><link rel="manifest" href="/vipv-client.webmanifest"><link rel="apple-touch-icon" href="/vipv-icon.php?size=192"><meta name="theme-color" content="#2563eb"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Поддержка">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>VIPV123 — Служба поддержки</title><link rel="manifest" href="/vipv-client.webmanifest"><link rel="apple-touch-icon" href="/vipv-icon.php?size=192"><meta name="theme-color" content="#2563eb"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Поддержка">
 <style>
 :root{color-scheme:light dark;--bg:#edf2f7;--panel:#fff;--text:#172235;--muted:#64748b;--line:#dbe3ee;--bubble:#fff;--accent:#2563eb;font:16px system-ui,sans-serif}
 @media(prefers-color-scheme:dark){:root:not([data-theme]){color-scheme:dark;--bg:#111827;--panel:#1b2433;--text:#e7edf7;--muted:#a4b1c4;--line:#344054;--bubble:#273449}}
@@ -453,6 +503,26 @@ body{background:radial-gradient(ellipse at bottom left,#477ae51a,transparent 55%
 .bubble small{align-self:flex-end;margin:2px 0 0;font-size:10px;line-height:1.2}
 .attachment-delete{align-self:flex-end;background:transparent;color:var(--muted);font-size:11px;padding:5px 0;border-radius:0}
 @media(max-width:780px){.top{padding:calc(4px + env(safe-area-inset-top)) 12px 4px;gap:8px}.top .avatar{width:32px;height:32px}.heading strong{font-size:16px;line-height:1.2}.heading small{font-size:11px}.heading .status{font-size:11px;line-height:1.2}.history{padding:8px 10px}.bubble{max-width:80%;font-size:14px}.bubble img{max-height:190px}.bottom{padding:6px 8px max(6px,env(safe-area-inset-bottom))}.composer{gap:6px}.composer textarea{min-height:36px;height:36px;max-height:116px;padding:7px 10px;border-radius:18px;line-height:20px}.composer .icon-action{height:36px;width:36px;flex-basis:36px;border-radius:50%}.composer .attach{border:0}.date-divider{margin:4px 0;font-size:11px}}
+/* Mobile-first support entry screen. */
+.welcome-shell{min-height:100dvh;display:grid;place-items:center;padding:calc(24px + env(safe-area-inset-top)) 18px calc(24px + env(safe-area-inset-bottom))}
+.welcome-card{width:100%;max-width:440px;background:var(--panel);border:1px solid var(--line);border-radius:24px;padding:26px;box-shadow:var(--shadow)}
+.welcome-brand{display:flex;align-items:center;gap:12px;margin-bottom:24px;font-weight:750;letter-spacing:.5px}
+.welcome-brand span{width:38px;height:38px;display:grid;place-items:center;border-radius:12px;background:var(--accent);color:white;letter-spacing:1px}
+.welcome-card h1{font-size:27px;line-height:1.2;letter-spacing:-.7px;margin:0 0 10px}
+.welcome-card p{color:var(--muted);margin:0 0 18px;line-height:1.55}
+.welcome-card .primary-link{display:flex;align-items:center;justify-content:center;gap:8px;min-height:49px;width:100%;text-decoration:none;background:var(--accent);color:white;border-radius:12px;font-weight:650;font-size:15px;padding:12px}
+.welcome-card .secondary-link{display:flex;justify-content:center;align-items:center;min-height:46px;color:var(--text);border:1px solid var(--line);border-radius:12px;text-decoration:none;font-weight:600;margin-top:10px;padding:10px}
+.welcome-card .welcome-note{font-size:12px;margin:14px 0 0;text-align:center}
+.welcome-card label{display:block;font-size:13px;font-weight:600;margin:0 0 14px}
+.welcome-card label input:not([type=checkbox]),.welcome-card textarea{display:block;width:100%;margin-top:5px;font-size:16px;background:var(--bg);border-radius:10px}
+.welcome-card textarea{min-height:108px;resize:vertical}
+.welcome-card .remember-choice{display:flex;align-items:center;gap:9px;font-weight:400}.welcome-card .remember-choice input{width:17px;height:17px;accent-color:var(--accent)}
+.welcome-card .error{background:#e05b6012;border-radius:9px;padding:9px 12px;margin:0 0 14px;color:#df6266;font-size:13px}
+.welcome-card .back-link{display:inline-block;color:var(--accent);text-decoration:none;font-size:13px;margin:0 0 14px}
+.welcome-card .trap{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+.contact-recovery{border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:14px;margin:8px;color:var(--text);font-size:13px;flex:none}
+.contact-recovery strong{display:block;font-size:15px;overflow-wrap:anywhere;margin:5px 0}.contact-recovery p{margin:4px 0}.contact-recovery button{padding:7px 10px;font-size:12px}
+@media(max-width:480px){.welcome-card{padding:22px;border-radius:20px}.welcome-card h1{font-size:24px}.welcome-brand{margin-bottom:20px}}
 </style></head><body>
 <script nonce="<?=esc($nonce)?>">
 if(window.isSecureContext&&'serviceWorker' in navigator){navigator.serviceWorker.register('/vipv-client-sw.js',{scope:'/portal.php'}).catch(()=>{})}
@@ -473,10 +543,15 @@ if(window.isSecureContext&&'serviceWorker' in navigator){navigator.serviceWorker
 <details class="client-menu"><summary aria-label="Настройки чата">⋮</summary><div class="client-menu-body"><button type="button" class="secondary top-icon" id="sound" aria-pressed="false" aria-label="Звук выключен" title="Звук выключен"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3Zm13 0 5 6m0-6-5 6"/></svg></button><div id="theme" class="theme-switch" role="group" aria-label="Тема"><button type="button" data-value="auto">Авто</button><button type="button" data-value="light">Светлая</button><button type="button" data-value="dark">Тёмная</button></div>
 <a class="secondary top-icon" href="/portal.php?settings=1" title="Сменить пароль" aria-label="Сменить пароль"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg></a><form method="post"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="logout"><button class="secondary top-icon" title="Выйти" aria-label="Выйти"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3H4v18h6m4-15 6 6-6 6m-6-6h12"/></svg></button></form></div></details></header>
 <?php if ($error !== ''): ?><p class="error" role="alert"><?=esc($error)?></p><?php endif; ?>
-<aside class="client-rail"><div class="client-profile"><div class="avatar" aria-hidden="true"><?=esc(strtoupper(substr($_SESSION['login'],0,1)))?></div><div><strong>Мой аккаунт</strong><small><?=esc($_SESSION['login'])?></small></div></div><a class="rail-link" href="/portal.php" aria-current="page">Поддержка</a><div class="support-note"><div class="avatar" aria-hidden="true">П</div><strong>Поддержка клиентов</strong><p>Поможем с настройкой, подключением и вопросами по сервису.</p></div></aside><section class="client-chat"><header class="support-head"><div class="avatar" aria-hidden="true">П</div><div><strong>Поддержка</strong><small>Служба помощи</small></div></header><div class="history" id="history" role="log" aria-label="Переписка">
+<aside class="client-rail"><div class="client-profile"><div class="avatar" aria-hidden="true"><?=esc(strtoupper(substr($_SESSION['login'],0,1)))?></div><div><strong>Мой аккаунт</strong><small><?=esc($_SESSION['login'])?></small></div></div><a class="rail-link" href="/portal.php" aria-current="page">Поддержка</a><div class="support-note"><div class="avatar" aria-hidden="true">П</div><strong>Поддержка клиентов</strong><p>Поможем с настройкой, подключением и вопросами по сервису.</p></div></aside><section class="client-chat"><header class="support-head"><div class="avatar" aria-hidden="true">П</div><div><strong>Поддержка</strong><small>Служба помощи</small></div></header><?php if(isset($_SESSION['new_contact_password'])):$newContactPassword=(string)$_SESSION['new_contact_password'];unset($_SESSION['new_contact_password']);?>
+<section class="contact-recovery" id="contact-recovery"><p><b>Сохраните данные для входа</b></p><p>Они понадобятся для продолжения переписки на другом устройстве. Пароль показывается один раз.</p><strong id="contact-credentials">Логин: <?=esc($_SESSION['login'])?><br>Пароль: <?=esc($newContactPassword)?></strong><button type="button" id="contact-copy">Копировать</button> <button type="button" class="secondary" id="contact-dismiss">Готово</button></section>
+<script nonce="<?=esc($nonce)?>">(function(){const box=document.getElementById('contact-recovery');document.getElementById('contact-copy').addEventListener('click',async function(){try{await navigator.clipboard.writeText(document.getElementById('contact-credentials').innerText);this.textContent='Скопировано'}catch(e){this.textContent='Скопируйте данные вручную'}});document.getElementById('contact-dismiss').addEventListener('click',()=>box.remove())})();</script>
+<?php endif;?>
+<?php if(isset($_SESSION['contact_draft'])):?><p class="contact-recovery" role="alert">Аккаунт создан, но первое сообщение не отправилось. Оно сохранено в поле ввода — нажмите отправку.</p><?php endif;?>
+<div class="history" id="history" role="log" aria-label="Переписка">
 <?php if (!$history): ?><p class="empty">Напишите нам. Ответ появится здесь.</p><?php endif; ?>
 <?php foreach ($history as $m): ?><div class="bubble <?=((int)$m['user_id']===0?'mine':'')?>" data-id="<?=(int)$m['id']?>"><?php if((int)$m['user_id']>0):?><strong class="operator-name" style="display:block;font-size:12px;margin-bottom:3px"><?=esc((string)($m['name_support']?:'Оператор'))?></strong><?php endif;?><span class="message-text"><?=esc((string)$m['msg'])?></span><?php if ($m['image']): ?><a href="/portal.php?image=<?=(int)$m['image']?>" target="_blank" rel="noopener"><img src="/portal.php?image=<?=(int)$m['image']?>" alt="Скриншот" loading="eager"></a><?php if((int)$m['user_id']===0):?><button type="button" class="attachment-delete" data-file="<?=(int)$m['image']?>" data-message="<?=(int)$m['id']?>">Удалить фото</button><?php endif;?><?php endif; ?><small><time data-ts="<?=(int)$m['time']?>"><?=esc(gmdate('d.m H:i',(int)$m['time']))?> UTC</time></small></div><?php endforeach; ?>
-</div><footer class="bottom"><form method="post" enctype="multipart/form-data" id="composer"><div id="attachment-preview" class="attachment-preview" hidden><img id="attachment-thumb" alt="Вложение"><span id="attachment-name" class="attachment-name" role="status"></span><button type="button" id="attachment-remove" aria-label="Удалить вложение">×</button></div><div class="composer"><label class="attach icon-action" title="Прикрепить скриншот (до 20 МБ)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5 11.4 21a6 6 0 0 1-8.5-8.5L14 1.5a4 4 0 0 1 5.7 5.7L8.6 18.3a2 2 0 0 1-2.8-2.8L16 5.3"/></svg><input type="file" name="screenshot" id="screenshot" accept="image/png,image/jpeg" aria-label="Прикрепить скриншот"></label><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="send"><textarea name="message" id="message" rows="1" maxlength="500" placeholder="Написать сообщение…" aria-label="Сообщение"><?=esc($error !== '' && isset($message) ? $message : '')?></textarea><button id="send" class="icon-action" aria-label="Отправить" title="Отправить"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4 20-7Z M22 2 11 13"/></svg></button></div></form><small class="hint">Enter — отправить · Shift+Enter — новая строка</small></footer></section></main><dialog id="image-viewer" aria-label="Просмотр скриншота"><button type="button" id="close-image" aria-label="Закрыть" title="Закрыть">×</button><img id="full-image" alt="Скриншот"><a id="original-image" target="_blank" rel="noopener">Открыть оригинал</a></dialog>
+</div><footer class="bottom"><form method="post" enctype="multipart/form-data" id="composer"><div id="attachment-preview" class="attachment-preview" hidden><img id="attachment-thumb" alt="Вложение"><span id="attachment-name" class="attachment-name" role="status"></span><button type="button" id="attachment-remove" aria-label="Удалить вложение">×</button></div><div class="composer"><label class="attach icon-action" title="Прикрепить скриншот (до 20 МБ)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5 11.4 21a6 6 0 0 1-8.5-8.5L14 1.5a4 4 0 0 1 5.7 5.7L8.6 18.3a2 2 0 0 1-2.8-2.8L16 5.3"/></svg><input type="file" name="screenshot" id="screenshot" accept="image/png,image/jpeg" aria-label="Прикрепить скриншот"></label><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="send"><textarea name="message" id="message" rows="1" maxlength="500" placeholder="Написать сообщение…" aria-label="Сообщение"><?=esc($error !== '' && isset($message) ? $message : (string)($_SESSION['contact_draft']??''))?></textarea><button id="send" class="icon-action" aria-label="Отправить" title="Отправить"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4 20-7Z M22 2 11 13"/></svg></button></div></form><small class="hint">Enter — отправить · Shift+Enter — новая строка</small></footer></section></main><dialog id="image-viewer" aria-label="Просмотр скриншота"><button type="button" id="close-image" aria-label="Закрыть" title="Закрыть">×</button><img id="full-image" alt="Скриншот"><a id="original-image" target="_blank" rel="noopener">Открыть оригинал</a></dialog>
 <script nonce="<?=esc($nonce)?>">
 (()=>{'use strict';
 const history=document.getElementById('history'), status=document.getElementById('status'), theme=document.getElementById('theme'), input=document.getElementById('message'), form=document.getElementById('composer');
@@ -593,7 +668,28 @@ poll();setInterval(poll,4000);document.addEventListener('visibilitychange',()=>{
 })();
 </script>
 <?php else: ?>
-<main class="login"><h1>vipv123chat</h1><p>Служба поддержки</p>
-<?php if ($error !== ''): ?><p class="error" role="alert"><?=esc($error)?></p><?php endif; ?>
-<form method="post"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="login"><label>Логин<input name="login" value="<?=esc($login ?? $rememberedLogin)?>" autocomplete="username" required maxlength="64"></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required maxlength="72"></label><label class="remember-choice"><input type="checkbox" name="remember_me" value="1" <?=((isset($_POST['remember_me'])&&$_POST['remember_me']==='1')||(!isset($_POST['action'])&&$rememberedLogin!==''))?'checked':''?>> <span>Оставаться в системе</span></label><button>Войти</button></form></main>
+<main class="welcome-shell"><section class="welcome-card"><div class="welcome-brand"><span aria-hidden="true">•••</span>VIPV123</div>
+<?php if($entryMode==='welcome'):?>
+<h1>Служба поддержки</h1><p>Не работает VPN? Проблемы с подключением, подпиской или оплатой? Напишите нам — поможем разобраться.</p>
+<a class="primary-link" href="/portal.php?start=1">Написать в поддержку <span aria-hidden="true">→</span></a>
+<a class="secondary-link" href="/portal.php?login=1">Продолжить переписку</a>
+<p class="welcome-note">Уже обращались к нам? Войдите, чтобы увидеть свои сообщения.</p>
+<?php elseif($entryMode==='start'):?>
+<a class="back-link" href="/portal.php">← Назад</a><h1>Новое обращение</h1><p>Расскажите, что случилось. Мы ответим в чате.</p>
+<?php if($error!==''):?><p class="error" role="alert"><?=esc($error)?></p><?php endif;?>
+<form method="post" action="/portal.php?start=1"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="first-contact">
+<label>Как к вам обращаться?<input name="contact_name" required maxlength="60" autocomplete="given-name" placeholder="Ваше имя" value="<?=esc(is_string($_POST['contact_name']??null)?$_POST['contact_name']:'')?>"></label>
+<label>Что случилось?<textarea name="message" required minlength="5" maxlength="420" placeholder="Например, VPN перестал подключаться на телефоне"><?=esc(is_string($_POST['message']??null)?$_POST['message']:'')?></textarea></label>
+<div class="trap" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
+<button class="primary-link">Отправить обращение</button></form>
+<p class="welcome-note">Аккаунт поддержки создаётся автоматически. Логин и пароль будут показаны после отправки.</p>
+<?php else:?>
+<a class="back-link" href="/portal.php">← Назад</a><h1>Продолжить переписку</h1><p>Введите данные своего аккаунта поддержки.</p>
+<?php if($error!==''):?><p class="error" role="alert"><?=esc($error)?></p><?php endif;?>
+<form method="post" action="/portal.php?login=1"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="login">
+<label>Логин<input name="login" value="<?=esc($login??$rememberedLogin)?>" autocomplete="username" required maxlength="64" autocapitalize="none" spellcheck="false"></label>
+<label>Пароль<input name="password" type="password" autocomplete="current-password" required maxlength="72"></label>
+<label class="remember-choice"><input type="checkbox" name="remember_me" value="1" <?=((isset($_POST['remember_me'])&&$_POST['remember_me']==='1')||(!isset($_POST['action'])&&$rememberedLogin!==''))?'checked':''?>> Оставаться в системе</label>
+<button class="primary-link">Войти</button></form><a class="secondary-link" href="/portal.php?start=1">Новое обращение</a>
+<?php endif;?></section></main>
 <?php endif; ?></body></html>
