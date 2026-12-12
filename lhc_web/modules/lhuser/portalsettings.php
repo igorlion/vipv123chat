@@ -14,12 +14,10 @@ try{
         if(!is_string($_POST['csfr_token']??null)||!$currentUser->validateCSFRToken($_POST['csfr_token'])){http_response_code(403);exit('Invalid CSRF token');}
         $action=$_POST['telegram_action']??'';
         if($action==='save'){
-            $token=is_string($_POST['bot_token']??null)?trim($_POST['bot_token']):'';
-            $chat=is_string($_POST['chat_id']??null)?trim($_POST['chat_id']):'';
-            vipvTelegramSave($db,($_POST['enabled']??'')==='1',$token,$chat);
+            vipvTelegramSave($db,($_POST['enabled']??'')==='1');
             $_SESSION['vipv_tg_notice']='Настройки Telegram сохранены.';
         }elseif($action==='test'){
-            vipvTelegramSend(vipvTelegramToken($tg),$tg['chat_id'],'vipv123chat: тестовое уведомление техподдержки.');
+            vipvTelegramRelay(['test'=>true]);
             $_SESSION['vipv_tg_notice']='Тестовое сообщение отправлено.';
         }else{http_response_code(400);exit;}
         header('Location: '.erLhcoreClassDesign::baseurl('user/portalsettings'),true,303);exit;
@@ -41,13 +39,11 @@ ob_start();?>
 <form method="post" style="display:grid;gap:14px;max-width:480px">
 <input type="hidden" name="csfr_token" value="<?=$e($currentUser->getCSFRToken())?>">
 <input type="hidden" name="telegram_action" value="save">
-<div><label for="tg-token">Токен бота</label><input id="tg-token" name="bot_token" type="password" maxlength="160" class="form-control" autocomplete="new-password" placeholder="<?=$tg['token_secret']?'Токен сохранён — оставь пустым':'Токен из BotFather'?>"></div>
-<div><label for="tg-chat">Твой Telegram Chat ID</label><input id="tg-chat" name="chat_id" inputmode="numeric" pattern="[0-9]+" maxlength="19" class="form-control" value="<?=$e($tg['chat_id'])?>"></div>
 <label><input name="enabled" type="checkbox" value="1" <?=(int)$tg['enabled']?'checked':''?>> Включить уведомления</label>
-<small class="text-muted">Сначала нажми Start в Telegram-боте. При сохранении включённой интеграции будет отправлено тестовое сообщение. Сохранение заменяет настройки и очищает очередь старых уведомлений. Текст сообщений будет передаваться Telegram; изображения и ссылки с секретами вложений не отправляются.</small>
+<small class="text-muted">Бот, прокси и тема настраиваются в Vpanel → Серверы → Telegram. При включении будет отправлено тестовое сообщение. Сохранение заменяет настройки и очищает очередь старых уведомлений. Текст сообщений будет передаваться Telegram; изображения и ссылки с секретами вложений не отправляются.</small>
 <button class="btn btn-primary" type="submit">Сохранить настройки</button>
 </form>
-<?php if($tg['token_secret']&&$tg['chat_id']):?><form method="post" style="margin-top:12px"><input type="hidden" name="csfr_token" value="<?=$e($currentUser->getCSFRToken())?>"><button class="btn" name="telegram_action" value="test">Отправить тестовое сообщение</button></form><?php endif;?>
+<?php if((int)$tg['enabled']):?><form method="post" style="margin-top:12px"><input type="hidden" name="csfr_token" value="<?=$e($currentUser->getCSFRToken())?>"><button class="btn" name="telegram_action" value="test">Отправить тестовое сообщение</button></form><?php endif;?>
 <?php endif;?></div>
 <?php
 $Result['body_class']='vipv-settings-page';$Result['content']=ob_get_clean();$Result['path']=[['title'=>'Настройки']];
