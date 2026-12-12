@@ -271,6 +271,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $message=is_string($_POST['message']??null)?trim($_POST['message']):'';
             if(!mb_check_encoding($name,'UTF-8')||mb_strlen($name)<1||mb_strlen($name)>60||preg_match('/[\x00-\x1f\x7f]/',$name))throw new DomainException('Укажите имя (до 60 символов).');
             if(!mb_check_encoding($message,'UTF-8')||mb_strlen($message)<5||mb_strlen($message)>420)throw new DomainException('Опишите проблему: от 5 до 420 символов.');
+            $password=is_string($_POST['contact_password']??null)?$_POST['contact_password']:'';
+            if(!preg_match('/\A(?=.*[A-Z])(?=.*[0-9])[A-Za-z0-9]{8,72}\z/D',$password))throw new DomainException('Пароль: минимум 8 латинских букв и цифр, включая заглавную букву и цифру.');
             if(!empty($_POST['website'])||time()-(int)($_SESSION['contact_started']??time())<3)throw new DomainException('Повторите отправку через несколько секунд.');
             if(time()-(int)($_SESSION['last_contact_attempt']??0)<30)throw new DomainException('Повторите попытку через 30 секунд.');
             $_SESSION['last_contact_attempt']=time();
@@ -293,12 +295,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
             $base=trim(substr(preg_replace('/[^a-z0-9]+/','-',$base),0,24),'-');
             if($base==='')$base='client';
-            // Twelve random characters; retain the existing password policy.
-            $alphabet='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-            do {
-                $password='';
-                for($i=0;$i<12;$i++)$password.=$alphabet[random_int(0,strlen($alphabet)-1)];
-            }while(!preg_match('/[A-Z]/',$password)||!preg_match('/[0-9]/',$password));
             $db->beginTransaction();
             $q=$db->prepare('INSERT INTO vipv_portal_accounts(login,password_hash) VALUES (?,?)');
             $q->execute(['guest-'.bin2hex(random_bytes(16)),portalAccountPassword($password)]);
@@ -539,6 +535,7 @@ body{background:radial-gradient(ellipse at bottom left,#477ae51a,transparent 55%
 .contact-recovery{border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:14px;margin:8px;color:var(--text);font-size:13px;flex:none}
 .contact-recovery strong{display:block;font-size:15px;overflow-wrap:anywhere;margin:5px 0}.contact-recovery p{margin:4px 0}.contact-recovery button{padding:7px 10px;font-size:12px}
 @media(max-width:480px){.welcome-card{padding:22px;border-radius:20px}.welcome-card h1{font-size:24px}.welcome-brand{margin-bottom:20px}}
+.contact-password-row{display:flex;align-items:stretch;gap:8px;margin-top:-8px}.contact-password-row input{min-width:0;flex:1;font-size:16px;background:var(--bg)}.contact-password-row button{background:var(--bg);color:var(--text);border:1px solid var(--line);font-size:12px;padding:8px 10px}.welcome-card .contact-password-hint{font-size:12px;margin:6px 0 16px}
 </style></head><body>
 <script nonce="<?=esc($nonce)?>">
 if(window.isSecureContext&&'serviceWorker' in navigator){navigator.serviceWorker.register('/vipv-client-sw.js',{scope:'/portal.php'}).catch(()=>{})}
@@ -696,9 +693,11 @@ poll();setInterval(poll,4000);document.addEventListener('visibilitychange',()=>{
 <form method="post" action="/portal.php?start=1"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="first-contact">
 <label>Как к вам обращаться?<input name="contact_name" required maxlength="60" autocomplete="given-name" placeholder="Ваше имя" value="<?=esc(is_string($_POST['contact_name']??null)?$_POST['contact_name']:'')?>"></label>
 <label>Что случилось?<textarea name="message" required minlength="5" maxlength="420" placeholder="Например, VPN перестал подключаться на телефоне"><?=esc(is_string($_POST['message']??null)?$_POST['message']:'')?></textarea></label>
+<label for="contact-password">Придумайте пароль</label><div class="contact-password-row"><input id="contact-password" name="contact_password" type="password" required minlength="8" maxlength="72" pattern="(?=.*[A-Z])(?=.*[0-9])[A-Za-z0-9]{8,72}" autocomplete="new-password" placeholder="Например, от 8 символов"><button type="button" id="contact-password-toggle" aria-pressed="false" aria-label="Показать пароль">Показать</button></div><p class="contact-password-hint">Латинские буквы и цифры, минимум одна заглавная буква и одна цифра. Не используйте пароль от VPN или других сервисов.</p>
+<script nonce="<?=esc($nonce)?>">(function(){const input=document.getElementById('contact-password'),button=document.getElementById('contact-password-toggle');button.addEventListener('click',()=>{const show=input.type==='password';input.type=show?'text':'password';button.textContent=show?'Скрыть':'Показать';button.setAttribute('aria-pressed',String(show));button.setAttribute('aria-label',show?'Скрыть пароль':'Показать пароль')})})();</script>
 <div class="trap" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
 <button class="primary-link">Отправить обращение</button></form>
-<p class="welcome-note">Аккаунт поддержки создаётся автоматически. Логин и пароль будут показаны после отправки.</p>
+<p class="welcome-note">Логин создаётся автоматически из вашего имени. После отправки сохраните логин и пароль, чтобы продолжить переписку с любого устройства.</p>
 <?php else:?>
 <a class="back-link" href="/portal.php">← Назад</a><h1>Продолжить переписку</h1><p>Введите данные своего аккаунта поддержки.</p>
 <?php if($error!==''):?><p class="error" role="alert"><?=esc($error)?></p><?php endif;?>
