@@ -1,5 +1,5 @@
 <?php
-if (!$currentUser->isLogged() || (int)$currentUser->getUserID()!==1 || !$currentUser->hasAccessTo('lhuser','selfedit')) {http_response_code(403);exit('Access denied');}
+if (!$currentUser->isLogged() || !$currentUser->hasAccessTo('lhuser','selfedit')) {http_response_code(403);exit('Access denied');}
 header('Cache-Control: no-store');
 $user=$currentUser->getUserData(true);
 if((int)$user->force_logout===1){$currentUser->logout();erLhcoreClassModule::redirect('user/login');exit;}
@@ -60,7 +60,7 @@ ob_start();
 <button class="btn btn-primary">Сохранить имя</button></form>
 <div class="profile-field"><small>Логин</small><strong><?=$e($user->username)?></strong></div>
 <div class="profile-field"><small>Email</small><strong><?=$e($user->email?:'Не указан')?></strong></div>
-<div class="profile-field"><small>Роль</small><strong>Администратор</strong></div></div></div>
+<div class="profile-field"><small>Роль</small><strong><?=(int)$user->id===1?'Владелец':'Оператор'?></strong></div></div></div>
 <?php elseif($tab==='password'):?>
 <div class="card"><h2>Сменить пароль</h2>
 <?php if(!empty($_SESSION['vipv_profile_saved'])):unset($_SESSION['vipv_profile_saved']);?><p class="alert-success" role="status">Пароль изменён.</p><?php endif;?>
