@@ -36,7 +36,7 @@ function vipvTelegramRelay(array $payload,string $endpoint="support"): array {
     if(!preg_match('~\Ahttp://[a-zA-Z0-9][a-zA-Z0-9.-]*:8082\z~D',$base)||!preg_match('/\A[A-Za-z0-9_-]{43,128}\z/D',$token))
         throw new DomainException('Связь с Vpanel не настроена.');
     $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>"Content-Type: application/json\r\nAuthorization: Bearer ".$token."\r\nConnection: close\r\n",'content'=>json_encode($payload,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE),'timeout'=>65,'ignore_errors'=>true,'follow_location'=>0]]);
-    $raw=@file_get_contents($base.'/internal/v1/telegram/'.$endpoint,false,$ctx,0,8192);
+    $raw=@file_get_contents($base.'/internal/v1/telegram/'.$endpoint,false,$ctx,0,65536);
     $res=is_string($raw)?json_decode($raw,true):null;
     if(!is_array($res)||($res['ok']??false)!==true)throw new DomainException(($res['error']??'')==='invalid_or_unconfigured'?'Настрой тему техподдержки в Vpanel.':'Vpanel не подтвердил доставку Telegram.');
     return $res;
