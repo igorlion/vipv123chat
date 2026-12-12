@@ -58,7 +58,7 @@ function vipvTelegramApplyReply(PDO $db,array $reply): string {
 function vipvTelegramReceive(PDO $db): void {
     $cfg=vipvTelegramConfig($db);
     if(!(int)$cfg['enabled'])return;
-    $result=vipvTelegramRelay([],'replies');
+    $result=vipvTelegramRelay(['pull'=>true],'replies');
     foreach($result['replies']??[] as $reply){
         if(!is_array($reply))continue;
         $status=vipvTelegramApplyReply($db,$reply);
