@@ -192,7 +192,21 @@ if (isset($_SESSION['account_id'])) {
 if (!isset($_GET['history'])) $_SESSION['last_seen'] = time();
 $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 $error = '';
-$entryMode=($_GET['start']??'')==='1'?'start':(($_GET['login']??'')==='1'?'login':'welcome');
+$entryMode=($_GET['start']??'')==='1'?'start':(($_GET['email']??'')==='1'?'email':(($_GET['login']??'')==='1'?'login':'welcome'));
+require_once __DIR__.'/lib/vipv/email-auth.php';
+$emailPage=isset($_SESSION['account_id'])&&($_GET['email']??'')==='1';
+$emailReady=false;$linkedEmail='';$emailConfig=null;$emailDb=null;
+if($emailPage||$entryMode==='email'||(!isset($_SESSION['account_id'])&&$entryMode==='login')){
+    try{
+        $emailDb=portalDb();
+        $emailConfig=vipvMailConfig($emailDb);
+        $emailReady=!empty($emailConfig['tested_at'])&&!empty($emailConfig['smtp_secret']);
+        if($emailPage||$entryMode==='email'){
+            vipvEmailSchema($emailDb);
+            if($emailPage)$linkedEmail=vipvEmailCurrent($emailDb,(int)$_SESSION['account_id']);
+        }
+    }catch(Throwable $e){$emailReady=false;error_log('vipv email setup: '.get_class($e));}
+}
 if(!isset($_SESSION['account_id'])&&$entryMode==='start')$_SESSION['contact_started']??=time();
 $nonce = base64_encode(random_bytes(18));
 header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-$nonce'; worker-src 'self'; manifest-src 'self'; connect-src 'self'; img-src 'self' blob:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
@@ -262,7 +276,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         catch(Throwable $ex){error_log('vipv delete attachment: '.get_class($ex));http_response_code(503);echo '{"ok":false}';}
         exit;
     }
-    if (($_POST['action'] ?? '') === 'first-contact') {
+    if (in_array($_POST['action']??'',['email-request','email-verify'],true)) {
+        $purpose=isset($_SESSION['account_id'])?'link':'login';
+        $emailPage=$purpose==='link';$entryMode='email';
+        try{
+            if(!$emailReady||!$emailDb||!$emailConfig)throw new DomainException('Вход по email временно недоступен.');
+            $_SESSION['email_binding']??=bin2hex(random_bytes(32));
+            $binding=$_SESSION['email_binding'];
+            $pending=$_SESSION['email_pending']??[];
+            if($_POST['action']==='email-request'){
+                $address=vipvEmailNormalize($_POST['email_address']??null);
+                if(time()-(int)($_SESSION['email_last_request']??0)<60)throw new DomainException('Повторная отправка доступна через 60 секунд.');
+                if($purpose==='link'){
+                    // Require existing password before adding a new authentication method.
+                    $old=is_string($_POST['current_password']??null)?$_POST['current_password']:'';
+                    $q=$emailDb->prepare('SELECT password_hash,disabled,auth_version,failed_attempts,locked_until FROM vipv_portal_accounts WHERE id=? FOR UPDATE');
+                    $emailDb->beginTransaction();$q->execute([(int)$_SESSION['account_id']]);$row=$q->fetch(PDO::FETCH_ASSOC);
+                    if(!$row||(int)$row['disabled']!==0||(int)$row['auth_version']!==(int)$_SESSION['auth_version']||(int)$row['locked_until']>time())throw new DomainException('Повторите вход позже.');
+                    if(strlen($old)>72||!password_verify($old,$row['password_hash'])){
+                        $attempts=(int)$row['locked_until']>0?1:(int)$row['failed_attempts']+1;
+                        $q=$emailDb->prepare('UPDATE vipv_portal_accounts SET failed_attempts=?,locked_until=? WHERE id=?');
+                        $q->execute([$attempts,$attempts>=5?time()+300:0,(int)$_SESSION['account_id']]);$emailDb->commit();
+                        throw new DomainException('Неверный текущий пароль.');
+                    }
+                    $emailDb->commit();
+                }
+                $_SESSION['email_last_request']=time();
+                $_SESSION['email_pending']=vipvEmailRequest($emailDb,$emailConfig,$purpose,$address,$binding,(int)($_SESSION['account_id']??0),(int)($_SESSION['auth_version']??0),(string)($pending['id']??''));
+                header('Location: /portal.php?email=1',true,303);exit;
+            }
+            $code=is_string($_POST['email_code']??null)?trim($_POST['email_code']):'';
+            if(!preg_match('/^[0-9]{6}$/D',$code)||($pending['purpose']??'')!==$purpose)throw new DomainException('Введите шестизначный код из письма.');
+            $user=vipvEmailVerify($emailDb,(string)$pending['id'],$binding,$purpose,$code,(int)($_SESSION['account_id']??0),(int)($_SESSION['auth_version']??0));
+            unset($_SESSION['email_pending']);
+            if($purpose==='link'){
+                $_SESSION['email_notice']='Почта подтверждена. Теперь можно входить по коду.';
+                header('Location: /portal.php?email=1',true,303);exit;
+            }
+            session_regenerate_id(true);
+            $_SESSION=['account_id'=>(int)$user['id'],'login'=>$user['login'],'auth_version'=>(int)$user['auth_version'],'csrf'=>bin2hex(random_bytes(32)),'last_seen'=>time(),'remember_until'=>time()+2592000];
+            portalSessionCookie($_SESSION['remember_until']);
+            setcookie('VIPVLOGIN',$user['login'],['expires'=>$_SESSION['remember_until'],'path'=>'/portal.php','secure'=>session_get_cookie_params()['secure'],'httponly'=>true,'samesite'=>'Strict']);
+            header('Location: /portal.php',true,303);exit;
+        }catch(Throwable $e){
+            if($emailDb&&$emailDb->inTransaction())$emailDb->rollBack();
+            $error=$e instanceof DomainException?$e->getMessage():'Не удалось обработать запрос. Повторите позже.';
+            if(!($e instanceof DomainException))error_log('vipv email auth: '.get_class($e));
+        }
+    } elseif (($_POST['action'] ?? '') === 'first-contact') {
         $entryMode='start';
         if(isset($_SESSION['account_id'])){header('Location: /portal.php',true,303);exit;}
         $db=null;
@@ -540,7 +601,34 @@ body{background:radial-gradient(ellipse at bottom left,#477ae51a,transparent 55%
 <script nonce="<?=esc($nonce)?>">
 if(window.isSecureContext&&'serviceWorker' in navigator){navigator.serviceWorker.register('/vipv-client-sw.js',{scope:'/portal.php'}).catch(()=>{})}
 </script>
-<?php if (isset($_SESSION['account_id']) && isset($_GET['settings'])): ?>
+<?php if($emailPage||(!isset($_SESSION['account_id'])&&$entryMode==='email')):?>
+<main class="welcome-shell"><section class="welcome-card"><div class="welcome-brand"><span aria-hidden="true">•••</span>VIPV123</div>
+<a class="back-link" href="<?=$emailPage?'/portal.php':'/portal.php?login=1'?>">← Назад</a>
+<h1><?=$emailPage?'Электронная почта':'Вход по email'?></h1>
+<?php if($error!==''):?><p class="error" role="alert"><?=esc($error)?></p><?php endif;?>
+<?php if(isset($_SESSION['email_notice'])):?><p role="status"><?=esc((string)$_SESSION['email_notice'])?></p><?php unset($_SESSION['email_notice']);endif;?>
+<?php if($emailPage&&$linkedEmail!==''):?>
+<p>Подтверждённый адрес: <strong><?=esc($linkedEmail)?></strong></p><p>Теперь можно продолжить переписку на другом устройстве по коду из письма. Для изменения адреса обратитесь в поддержку.</p>
+<a class="primary-link" href="/portal.php">Вернуться в чат</a>
+<?php elseif(!$emailReady):?><p>Вход по почте временно недоступен. Используйте логин и пароль.</p>
+<?php else:
+$pending=$_SESSION['email_pending']??[];
+$pendingActive=($pending['purpose']??'')===($emailPage?'link':'login')&&(int)($pending['expires']??0)>time();
+?>
+<p><?=$emailPage?'Привяжите почту, чтобы не потерять доступ к переписке.':'Введите ранее подтверждённый адрес. Мы пришлём одноразовый код.'?></p>
+<?php if($pendingActive):?>
+<p role="status">Если отправка доступна, код направлен на <?=esc((string)$pending['email'])?>. Проверьте входящие и спам.</p>
+<form method="post" action="/portal.php?email=1"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="email-verify">
+<label>Код из письма<input name="email_code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+<button class="primary-link"><?=$emailPage?'Подтвердить почту':'Войти'?></button></form>
+<?php endif;?>
+<form method="post" action="/portal.php?email=1" style="margin-top:16px"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="email-request">
+<label>Email<input name="email_address" type="email" autocomplete="email" required maxlength="254" value="<?=esc(is_string($_POST['email_address']??null)?$_POST['email_address']:(string)($pending['email']??''))?>"></label>
+<?php if($emailPage):?><label>Текущий пароль аккаунта поддержки<input name="current_password" type="password" autocomplete="current-password" maxlength="72" required></label><?php endif;?>
+<button class="<?=$pendingActive?'secondary-link':'primary-link'?>" style="width:100%;background:<?=$pendingActive?'var(--panel)':'var(--accent)'?>"><?=$pendingActive?'Запросить новый код':'Получить код'?></button>
+</form><p class="welcome-note">Код действует 5 минут. Повторная отправка — через 60 секунд.</p>
+<?php endif;?></section></main>
+<?php elseif (isset($_SESSION['account_id']) && isset($_GET['settings'])): ?>
 <main class="login"><h1>Смена пароля</h1>
 <?php if(!empty($_SESSION['password_changed'])): unset($_SESSION['password_changed']); ?><p role="status">Пароль изменён. Остальные сеансы завершены.</p><?php endif;?>
 <?php if($error!==''):?><p class="error" role="alert"><?=esc($error)?></p><?php endif;?>
@@ -550,14 +638,14 @@ if(window.isSecureContext&&'serviceWorker' in navigator){navigator.serviceWorker
 <label>Новый пароль<input type="password" name="new_password" autocomplete="new-password" required minlength="8" maxlength="72" pattern="(?=.*[A-Z])(?=.*[0-9])[A-Za-z0-9]{8,72}" title="8–72 латинских букв и цифр, минимум одна заглавная буква и одна цифра, без спецсимволов."><small>8–72 латинских букв и цифр, минимум одна заглавная буква и одна цифра, без спецсимволов.</small></label>
 <label>Повтори новый пароль<input type="password" name="confirm_password" autocomplete="new-password" required minlength="8" maxlength="72" pattern="(?=.*[A-Z])(?=.*[0-9])[A-Za-z0-9]{8,72}"></label>
 <button>Сохранить пароль</button></form>
-<p><a href="/portal.php" style="color:var(--accent)">Вернуться в чат</a></p></main>
+<p><a href="/portal.php?email=1" style="color:var(--accent)">Привязать электронную почту</a></p><p><a href="/portal.php" style="color:var(--accent)">Вернуться в чат</a></p></main>
 <?php elseif (isset($_SESSION['account_id'])): ?>
 <main class="app"><header class="top"><div class="avatar" aria-hidden="true">•••</div><div class="heading"><strong>Поддержка</strong><small>Аккаунт · <?=esc($_SESSION['login'])?></small><span class="status" id="status" role="status">Загрузка…</span></div>
 <details class="client-menu"><summary aria-label="Настройки чата">⋮</summary><div class="client-menu-body"><button type="button" class="secondary top-icon" id="sound" aria-pressed="false" aria-label="Звук выключен" title="Звук выключен"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3Zm13 0 5 6m0-6-5 6"/></svg></button><div id="theme" class="theme-switch" role="group" aria-label="Тема"><button type="button" data-value="auto">Авто</button><button type="button" data-value="light">Светлая</button><button type="button" data-value="dark">Тёмная</button></div>
-<a class="secondary top-icon" href="/portal.php?settings=1" title="Сменить пароль" aria-label="Сменить пароль"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg></a><form method="post"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="logout"><button class="secondary top-icon" title="Выйти" aria-label="Выйти"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3H4v18h6m4-15 6 6-6 6m-6-6h12"/></svg></button></form></div></details></header>
+<a class="secondary top-icon" href="/portal.php?email=1" title="Привязать email" aria-label="Электронная почта"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></a><a class="secondary top-icon" href="/portal.php?settings=1" title="Сменить пароль" aria-label="Сменить пароль"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg></a><form method="post"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="logout"><button class="secondary top-icon" title="Выйти" aria-label="Выйти"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3H4v18h6m4-15 6 6-6 6m-6-6h12"/></svg></button></form></div></details></header>
 <?php if ($error !== ''): ?><p class="error" role="alert"><?=esc($error)?></p><?php endif; ?>
 <aside class="client-rail"><div class="client-profile"><div class="avatar" aria-hidden="true"><?=esc(strtoupper(substr($_SESSION['login'],0,1)))?></div><div><strong>Мой аккаунт</strong><small><?=esc($_SESSION['login'])?></small></div></div><a class="rail-link" href="/portal.php" aria-current="page">Поддержка</a><div class="support-note"><div class="avatar" aria-hidden="true">П</div><strong>Поддержка клиентов</strong><p>Поможем с настройкой, подключением и вопросами по сервису.</p></div></aside><section class="client-chat"><header class="support-head"><div class="avatar" aria-hidden="true">П</div><div><strong>Поддержка</strong><small>Служба помощи</small></div></header><?php if(isset($_SESSION['new_contact_password'])):$newContactPassword=(string)$_SESSION['new_contact_password'];unset($_SESSION['new_contact_password']);?>
-<section class="contact-recovery" id="contact-recovery"><p><b>Сохраните данные для входа</b></p><p>Они понадобятся для продолжения переписки на другом устройстве. Пароль показывается один раз.</p><strong id="contact-credentials">Логин: <?=esc($_SESSION['login'])?><br>Пароль: <?=esc($newContactPassword)?></strong><button type="button" id="contact-copy">Копировать</button> <button type="button" class="secondary" id="contact-dismiss">Готово</button></section>
+<section class="contact-recovery" id="contact-recovery"><p><b>Сохраните данные для входа</b></p><p>Они понадобятся для продолжения переписки на другом устройстве. Пароль показывается один раз.</p><strong id="contact-credentials">Логин: <?=esc($_SESSION['login'])?><br>Пароль: <?=esc($newContactPassword)?></strong><button type="button" id="contact-copy">Копировать</button> <button type="button" class="secondary" id="contact-dismiss">Готово</button><p><a href="/portal.php?email=1" style="color:var(--accent)">Привязать email для восстановления доступа</a></p></section>
 <script nonce="<?=esc($nonce)?>">(function(){const box=document.getElementById('contact-recovery');document.getElementById('contact-copy').addEventListener('click',async function(){try{await navigator.clipboard.writeText(document.getElementById('contact-credentials').innerText);this.textContent='Скопировано'}catch(e){this.textContent='Скопируйте данные вручную'}});document.getElementById('contact-dismiss').addEventListener('click',()=>box.remove())})();</script>
 <?php endif;?>
 <?php if(isset($_SESSION['contact_draft'])):?><p class="contact-recovery" role="alert">Аккаунт создан, но первое сообщение не отправилось. Оно сохранено в поле ввода — нажмите отправку.</p><?php endif;?>
@@ -705,6 +793,6 @@ poll();setInterval(poll,4000);document.addEventListener('visibilitychange',()=>{
 <label>Логин<input name="login" value="<?=esc($login??$rememberedLogin)?>" autocomplete="username" required maxlength="64" autocapitalize="none" spellcheck="false"></label>
 <label>Пароль<input name="password" type="password" autocomplete="current-password" required maxlength="72"></label>
 <label class="remember-choice"><input type="checkbox" name="remember_me" value="1" <?=((isset($_POST['remember_me'])&&$_POST['remember_me']==='1')||(!isset($_POST['action'])&&$rememberedLogin!==''))?'checked':''?>> Оставаться в системе</label>
-<button class="primary-link">Войти</button></form><a class="secondary-link" href="/portal.php?start=1">Новое обращение</a>
+<button class="primary-link">Войти</button></form><?php if($emailReady):?><a class="secondary-link" href="/portal.php?email=1">Войти по email</a><?php endif;?><a class="secondary-link" href="/portal.php?start=1">Новое обращение</a>
 <?php endif;?></section></main>
 <?php endif; ?></body></html>
