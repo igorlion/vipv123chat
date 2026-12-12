@@ -25,6 +25,8 @@ function portalChatDb() {
 function portalSend(int $accountId, string $message, ?array $upload = null): void {
     $db = portalChatDb();
     $storedPath = null;
+    $telegramReady=false;
+    try{require_once __DIR__.'/lib/vipv/telegram-support.php';vipvTelegramSchema($db);$telegramReady=true;}catch(Throwable $e){error_log('vipv Telegram schema unavailable');}
     $db->beginTransaction();
     try {
         $q = $db->prepare('SELECT login,disabled,auth_version FROM vipv_portal_accounts WHERE id=? FOR UPDATE');
@@ -87,6 +89,7 @@ function portalSend(int $accountId, string $message, ?array $upload = null): voi
         $chat->has_unread_messages = 1;
         $chat->unanswered_chat = (int)$chat->status === 0 ? 1 : 0;
         $chat->updateThis(['update'=>['last_user_msg_time','lsync','last_msg_id','has_unread_messages','unanswered_chat']]);
+        if($telegramReady)vipvTelegramEnqueue($db,(int)$msg->id,$accountId);
         $db->commit();
     } catch (Throwable $e) {
         $db->rollBack();
