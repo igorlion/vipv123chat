@@ -58,7 +58,7 @@ function vipvEmailRequest(PDO $db,array $cfg,string $purpose,string $email,strin
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
     try{
         // Never send unsolicited login codes to unregistered addresses.
-        if($purpose==='link'||$account>0)vipvMailSend($cfg,$email,'VIPV123 — код подтверждения',"Ваш код: ".$code."\n\nКод действует 5 минут. Если вы не запрашивали его, просто проигнорируйте письмо. Никому не сообщайте код, включая сотрудников поддержки.");
+        if($purpose==='link'||$account>0)vipvMailSendCode($cfg,$email,$code,$purpose);
     }catch(Throwable $e){
         $q=$db->prepare('DELETE FROM vipv_email_challenges WHERE id=?');$q->execute([$id]);
         error_log('vipv email send failed: '.get_class($e));
