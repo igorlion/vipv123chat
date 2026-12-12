@@ -20,7 +20,7 @@ try{
             if(time()-(int)($_SESSION['vipv_mail_test_at']??0)<30)throw new DomainException('Повторите через 30 секунд.');
             $_SESSION['vipv_mail_test_at']=time();
             $recipient=vipvMailAddress(trim(is_string($_POST['test_recipient']??null)?$_POST['test_recipient']:''));
-            vipvMailSend($mail,$recipient,'Проверка VIPV123','Это тестовое письмо службы поддержки VIPV123. SMTP работает.');
+            vipvMailSendCode($mail,$recipient,'123456','test');
             $q=$mailDb->prepare('UPDATE vipv_mail_settings SET tested_at=? WHERE id=1 AND smtp_secret=? AND login=? AND sender=? AND sender_name=?');
             $q->execute([time(),$mail['smtp_secret'],$mail['login'],$mail['sender'],$mail['sender_name']]);
             $_SESSION['vipv_mail_notice']='SMTP принял письмо. Проверьте входящие и папку «Спам».';
