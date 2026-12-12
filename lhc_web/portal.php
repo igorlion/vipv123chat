@@ -597,6 +597,26 @@ body{background:radial-gradient(ellipse at bottom left,#477ae51a,transparent 55%
 .contact-recovery strong{display:block;font-size:15px;overflow-wrap:anywhere;margin:5px 0}.contact-recovery p{margin:4px 0}.contact-recovery button{padding:7px 10px;font-size:12px}
 @media(max-width:480px){.welcome-card{padding:22px;border-radius:20px}.welcome-card h1{font-size:24px}.welcome-brand{margin-bottom:20px}}
 .contact-password-row{display:flex;align-items:stretch;gap:8px;margin-top:-8px}.contact-password-row input{min-width:0;flex:1;font-size:16px;background:var(--bg)}.contact-password-row button{background:var(--bg);color:var(--text);border:1px solid var(--line);font-size:12px;padding:8px 10px}.welcome-card .contact-password-hint{font-size:12px;margin:6px 0 16px}
+
+/* First-contact onboarding is independent of the conversation layout. */
+.contact-onboarding{position:fixed;inset:0;margin:auto;width:min(440px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:26px;border:1px solid var(--line);border-radius:24px;background:var(--panel);color:var(--text);box-shadow:0 24px 80px #0005;text-align:center;z-index:100}
+.contact-onboarding::backdrop{background:#080e1caa;backdrop-filter:blur(4px)}
+.contact-onboarding-icon{width:58px;height:58px;display:grid;place-items:center;margin:0 auto 15px;border-radius:18px;background:var(--out);color:var(--accent)}
+.contact-kicker{font-size:10px;font-weight:750;letter-spacing:1.3px;color:var(--muted);margin:0 0 7px}
+.contact-onboarding h2{font-size:24px;line-height:1.2;letter-spacing:-.6px;margin:0 0 10px}
+.contact-intro{font-size:14px;line-height:1.55;color:var(--muted);margin:0 0 18px}
+.contact-recommended{font-size:11px;font-weight:650;color:var(--text);margin-bottom:7px}
+.contact-primary{display:flex;align-items:center;justify-content:center;gap:10px;background:var(--accent);color:#fff;text-decoration:none;min-height:48px;border-radius:12px;padding:12px;font-weight:700}
+.contact-credentials-box{margin-top:12px;text-align:left;border:1px solid var(--line);border-radius:12px;padding:0 12px}
+.contact-credentials-box summary{cursor:pointer;min-height:46px;padding:12px 0;font-weight:600;text-align:center}
+.contact-credentials-box p{font-size:12px;color:var(--muted);margin:0 0 10px}
+#contact-credentials{background:var(--bg);border-radius:10px;padding:10px;text-align:left;overflow-wrap:anywhere}
+#contact-credentials small,#contact-credentials strong{display:block}
+#contact-credentials div+div{margin-top:8px}
+.contact-copy{width:100%;margin:10px 0;background:var(--out);color:var(--text);font-size:13px;font-weight:600}
+#contact-copy-status{display:block;font-size:12px;color:var(--muted);text-align:center}
+.contact-skip{background:transparent;color:var(--muted);font-size:13px;min-height:44px;margin-top:5px;width:100%}
+@media(max-width:480px){.contact-onboarding{padding:22px;border-radius:20px}.contact-onboarding h2{font-size:22px}}
 </style></head><body>
 <script nonce="<?=esc($nonce)?>">
 if(window.isSecureContext&&'serviceWorker' in navigator){navigator.serviceWorker.register('/vipv-client-sw.js',{scope:'/portal.php'}).catch(()=>{})}
@@ -645,8 +665,28 @@ $pendingActive=($pending['purpose']??'')===($emailPage?'link':'login')&&(int)($p
 <a class="secondary top-icon" href="/portal.php?email=1" title="Привязать email" aria-label="Электронная почта"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></a><a class="secondary top-icon" href="/portal.php?settings=1" title="Сменить пароль" aria-label="Сменить пароль"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg></a><form method="post"><input type="hidden" name="csrf" value="<?=esc($_SESSION['csrf'])?>"><input type="hidden" name="action" value="logout"><button class="secondary top-icon" title="Выйти" aria-label="Выйти"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3H4v18h6m4-15 6 6-6 6m-6-6h12"/></svg></button></form></div></details></header>
 <?php if ($error !== ''): ?><p class="error" role="alert"><?=esc($error)?></p><?php endif; ?>
 <aside class="client-rail"><div class="client-profile"><div class="avatar" aria-hidden="true"><?=esc(strtoupper(substr($_SESSION['login'],0,1)))?></div><div><strong>Мой аккаунт</strong><small><?=esc($_SESSION['login'])?></small></div></div><a class="rail-link" href="/portal.php" aria-current="page">Поддержка</a><div class="support-note"><div class="avatar" aria-hidden="true">П</div><strong>Поддержка клиентов</strong><p>Поможем с настройкой, подключением и вопросами по сервису.</p></div></aside><section class="client-chat"><header class="support-head"><div class="avatar" aria-hidden="true">П</div><div><strong>Поддержка</strong><small>Служба помощи</small></div></header><?php if(isset($_SESSION['new_contact_password'])):$newContactPassword=(string)$_SESSION['new_contact_password'];unset($_SESSION['new_contact_password']);?>
-<section class="contact-recovery" id="contact-recovery"><p><b>Сохраните данные для входа</b></p><p>Они понадобятся для продолжения переписки на другом устройстве. Пароль показывается один раз.</p><strong id="contact-credentials">Логин: <?=esc($_SESSION['login'])?><br>Пароль: <?=esc($newContactPassword)?></strong><button type="button" id="contact-copy">Копировать</button> <button type="button" class="secondary" id="contact-dismiss">Готово</button><p><a href="/portal.php?email=1" style="color:var(--accent)">Привязать email для восстановления доступа</a></p></section>
-<script nonce="<?=esc($nonce)?>">(function(){const box=document.getElementById('contact-recovery');document.getElementById('contact-copy').addEventListener('click',async function(){try{await navigator.clipboard.writeText(document.getElementById('contact-credentials').innerText);this.textContent='Скопировано'}catch(e){this.textContent='Скопируйте данные вручную'}});document.getElementById('contact-dismiss').addEventListener('click',()=>box.remove())})();</script>
+<dialog class="contact-onboarding" id="contact-recovery" aria-labelledby="contact-title">
+<div class="contact-onboarding-icon" aria-hidden="true"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m3 7 9 6 9-6"/></svg></div>
+<p class="contact-kicker">АККАУНТ СОЗДАН</p>
+<h2 id="contact-title">Не потеряйте доступ к переписке</h2>
+<p class="contact-intro">Привяжите электронную почту, чтобы входить в чат с любого устройства без логина и пароля.</p>
+<div class="contact-recommended">Рекомендуем · вход по коду из письма</div>
+<a class="contact-primary" id="contact-link-email" href="/portal.php?email=1">Привязать email <span aria-hidden="true">→</span></a>
+<details class="contact-credentials-box" id="contact-save-details"><summary>Сохранить логин и пароль</summary>
+<p>Пароль показывается только один раз. Сохраните данные перед выходом из окна.</p>
+<div id="contact-credentials"><div><small>Логин</small><strong><?=esc($_SESSION['login'])?></strong></div><div><small>Пароль</small><strong><?=esc($newContactPassword)?></strong></div></div>
+<button type="button" class="contact-copy" id="contact-copy">Копировать данные</button><span id="contact-copy-status" role="status"></span>
+</details>
+<button type="button" class="contact-skip" id="contact-dismiss">Пропустить и перейти в чат</button>
+</dialog>
+<script nonce="<?=esc($nonce)?>">(function(){
+const box=document.getElementById('contact-recovery'),details=document.getElementById('contact-save-details'),copy=document.getElementById('contact-copy'),status=document.getElementById('contact-copy-status');
+function dismiss(){box.close();box.remove()}
+box.addEventListener('cancel',e=>{e.preventDefault();dismiss()});
+document.getElementById('contact-dismiss').addEventListener('click',dismiss);
+copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(document.getElementById('contact-credentials').innerText);status.textContent='Данные скопированы';copy.textContent='Скопировано'}catch(e){status.textContent='Скопируйте данные вручную.'}});
+if(typeof box.showModal==='function')box.showModal();else box.setAttribute('open','');
+})();</script>
 <?php endif;?>
 <?php if(isset($_SESSION['contact_draft'])):?><p class="contact-recovery" role="alert">Аккаунт создан, но первое сообщение не отправилось. Оно сохранено в поле ввода — нажмите отправку.</p><?php endif;?>
 <div class="history" id="history" role="log" aria-label="Переписка">
