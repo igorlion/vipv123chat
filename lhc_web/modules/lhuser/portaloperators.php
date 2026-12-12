@@ -99,36 +99,83 @@ $token=$e($currentUser->getCSFRToken());
 ob_start();
 ?>
 <style>
-.vip-operators{max-width:1000px;margin:auto;display:grid;gap:14px}.vip-operators .op-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}.vip-operators label{display:block;font-size:13px}.vip-operators select{width:100%;padding:10px;border:1px solid var(--vipv-line);border-radius:8px;background:var(--vipv-bg);color:var(--ink);font:inherit}.vip-operators form{display:grid;gap:12px;margin:12px 0}.vip-operators form button{justify-self:start}.vip-operators details{border-top:1px solid var(--vipv-line);padding:10px 0}.vip-operators summary{cursor:pointer;font-weight:600}.vip-operators .op-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.vip-operators .op-muted{color:var(--vipv-muted);font-size:13px}.vip-operators .op-status{font-size:12px;border:1px solid var(--vipv-line);border-radius:20px;padding:4px 10px}.vip-operators input[type=checkbox]{width:auto}.vip-operators .op-check{display:flex;gap:8px;align-items:center}@media(max-width:600px){.vip-operators .op-grid{grid-template-columns:1fr}.vip-operators input,.vip-operators select{font-size:16px}}
+.vip-operators{max-width:980px;margin:0 auto;display:grid;gap:12px}
+.vip-operators .op-toolbar,.vip-operators .op-row,.vip-operators .op-heading{display:flex;align-items:center;gap:12px}
+.vip-operators .op-toolbar{justify-content:space-between;margin-bottom:4px;flex-wrap:wrap}
+.vip-operators h2{margin:0;font-size:19px;letter-spacing:-.4px}
+.vip-operators .op-muted{color:var(--vipv-muted);font-size:12px;line-height:1.55}
+.vip-operators .op-list{border:1px solid var(--vipv-line);border-radius:14px;overflow:hidden;background:var(--vipv-surface)}
+.vip-operators .op-row{padding:15px 16px;justify-content:space-between}
+.vip-operators .op-entry+.op-entry{border-top:1px solid var(--vipv-line)}
+.vip-operators .op-person{display:flex;align-items:center;gap:12px;min-width:0;flex:1}
+.vip-operators .op-avatar{width:42px;height:42px;flex:0 0 42px;border-radius:13px;display:grid;place-items:center;background:var(--vipv-selected);color:var(--vipv-accent);font-weight:750;font-size:17px}
+.vip-operators .op-name{font-weight:650;font-size:15px;overflow-wrap:anywhere}
+.vip-operators .op-badges{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.vip-operators .op-status{font-size:11px;font-weight:600;border:1px solid var(--vipv-line);border-radius:20px;padding:4px 9px;white-space:nowrap}
+.vip-operators .op-status.on{color:#249b71;background:#249b7112;border-color:#249b7133}
+:root[data-theme=dark] .vip-operators .op-status.on{color:#6ed4aa}
+.vip-operators .op-status.owner{background:var(--vipv-selected);color:var(--vipv-accent);border-color:transparent}
+.vip-operators .op-status.off{color:var(--vipv-muted)}
+.vip-operators .op-icon{display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
+.vip-operators .op-icon svg{width:16px;height:16px;flex:none}
+.vip-operators .op-entry>details>summary{list-style:none;cursor:pointer}
+.vip-operators summary::-webkit-details-marker{display:none}
+.vip-operators .op-chevron{width:16px;height:16px;flex:none;color:var(--vipv-muted);transition:transform .15s}
+.vip-operators .op-entry>details[open] .op-chevron{transform:rotate(180deg)}
+.vip-operators .op-entry>details>summary:hover{background:var(--vipv-bg)}
+.vip-operators .op-body{padding:4px 16px 16px;display:grid;gap:10px}
+.vip-operators .op-body>details{border:1px solid var(--vipv-line);border-radius:10px;padding:0 12px}
+.vip-operators .op-body>details>summary{padding:11px 0;cursor:pointer;font-size:13px;font-weight:600;list-style:none;display:flex;align-items:center;justify-content:space-between}
+.vip-operators .op-body>details>summary:after{content:'+';color:var(--vipv-muted);font-size:18px;font-weight:400}
+.vip-operators .op-body>details[open]>summary:after{content:'−'}
+.vip-operators .op-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.vip-operators label{display:block;font-size:12px;font-weight:550;min-width:0}
+.vip-operators input.form-control,.vip-operators select{display:block;width:100%;height:40px;margin-top:5px;padding:8px 11px;border:1px solid var(--vipv-line);border-radius:8px;background:var(--vipv-bg);color:var(--ink);font:inherit;font-size:14px}
+.vip-operators select{appearance:auto}
+.vip-operators form{display:grid;gap:12px;margin:0 0 12px}
+.vip-operators form button{justify-self:start}
+.vip-operators .op-check{display:flex;align-items:center;gap:8px;font-size:13px}
+.vip-operators input[type=checkbox]{width:17px;height:17px;accent-color:var(--vipv-accent)}
+.vip-operators .op-body p,.vip-operators .op-dialog p{margin:0}
+.vip-operators .op-actions{display:flex;justify-content:flex-end;gap:8px;padding-top:8px;border-top:1px solid var(--vipv-line)}
+.vip-operators .op-actions button{justify-self:auto}
+.vip-operators .op-dialog{width:min(560px,calc(100% - 24px));max-height:calc(100dvh - 30px);overflow:auto;border:1px solid var(--vipv-line);border-radius:16px;padding:20px;background:var(--vipv-surface);color:var(--ink);box-shadow:0 20px 70px #0005}
+.vip-operators .op-dialog::backdrop{background:#0007;backdrop-filter:blur(3px)}
+.vip-operators .op-dialog .op-heading{justify-content:space-between;margin-bottom:16px}
+.vip-operators .op-dialog form{margin:0}
+.vip-operators .op-dialog h3{margin:0;font-size:18px}
+.vip-operators .op-optional{border-top:1px solid var(--vipv-line);padding-top:10px}
+.vip-operators .op-optional summary{cursor:pointer;font-size:13px;color:var(--vipv-accent);font-weight:600;margin-bottom:10px}
+.vip-operators .op-danger{color:#d15353}
+@media(max-width:600px){.vip-operators .op-row{padding:12px;gap:8px;flex-wrap:wrap}.vip-operators .op-person{flex-basis:70%}.vip-operators .op-badges{padding-left:54px}.vip-operators .op-body{padding:0 12px 12px}.vip-operators .op-grid{grid-template-columns:1fr}.vip-operators input.form-control,.vip-operators select{font-size:16px}.vip-operators .op-dialog{padding:16px}.vip-operators .op-toolbar h2{font-size:17px}}
 </style>
 <div class="vip-operators">
 <?php if($error):?><p class="alert alert-danger" role="alert"><?=$e($error)?></p><?php elseif(isset($_GET['saved'])):?><p class="alert-success" role="status">Изменения сохранены.</p><?php endif;?>
-<div class="card"><div class="op-heading"><h2>Операторы</h2><span class="op-muted"><?=count($rows)?> учётных записей</span></div>
-<details <?=$rows?'':'open'?>><summary>Добавить оператора</summary><form method="post" action="<?=$e($url)?>">
+<div class="op-toolbar"><div><h2>Команда поддержки</h2><div class="op-muted">Учётных записей: <?=count($rows)?></div></div><button type="button" class="btn btn-primary op-icon" id="op-create"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>Добавить оператора</button></div>
+<dialog class="op-dialog" id="op-create-dialog" aria-labelledby="op-create-title"><div class="op-heading"><h3 id="op-create-title">Новый оператор</h3><button type="button" class="btn" data-op-close aria-label="Закрыть">×</button></div><form method="post" action="<?=$e($url)?>">
 <input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="action" value="create">
 <div class="op-grid">
 <label>Логин<input class="form-control" name="username" required minlength="3" maxlength="50" autocomplete="off"></label>
 <label>Имя<input class="form-control" name="name" required maxlength="50"></label>
-<label>Фамилия<input class="form-control" name="surname" maxlength="50"></label>
-<label>Имя в переписке<input class="form-control" name="chat_nickname" maxlength="50"></label>
-<label>Email (необязательно)<input class="form-control" name="email" type="email" maxlength="100"></label>
 <label>Группа прав<select name="group" required><option value="">Выбери группу</option><?php foreach($groups as $g):?><option value="<?=(int)$g['id']?>"><?=$e($g['name'])?></option><?php endforeach;?></select></label>
 <label>Пароль<input class="form-control" type="password" name="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
 <label>Повтори пароль<input class="form-control" type="password" name="repeat" required minlength="8" maxlength="72" autocomplete="new-password"></label>
-</div><label class="op-check"><input type="checkbox" name="all_departments" value="1"> Доступ ко всем отделам</label>
-<p class="op-muted">Используются существующие группы прав Live Helper Chat. Не назначай административную группу обычным операторам. Если доступ ко всем отделам выключен, отдельные отделы назначаются в расширенном режиме.</p>
-<button class="btn btn-primary">Создать оператора</button></form></details></div>
+</div><details class="op-optional"><summary>Дополнительные данные</summary><div class="op-grid"><label>Фамилия<input class="form-control" name="surname" maxlength="50"></label><label>Имя в переписке<input class="form-control" name="chat_nickname" maxlength="50"></label><label>Email<input class="form-control" name="email" type="email" maxlength="100"></label></div></details><label class="op-check"><input type="checkbox" name="all_departments" value="1"> Доступ ко всем отделам</label>
+<p class="op-muted">Выбери группу прав оператора. Отдельные отделы можно назначить в расширенном режиме.</p>
+<div class="op-actions"><button type="button" class="btn" data-op-close>Отмена</button><button class="btn btn-primary">Создать</button></div></form></dialog>
+<div class="op-list">
 <?php foreach($rows as $op):$id=(int)$op['id'];$b=$bindings[$id]??[];?>
-<div class="card"><div class="op-heading"><div><strong><?=$e(trim($op['name'].' '.$op['surname'])?:$op['username'])?></strong><div class="op-muted"><?=$e($op['username'])?> · #<?=$id?> · <?=$e(implode(', ',$members[$id]??[])?:'Нет группы')?></div></div><span class="op-status"><?=$id===1?'Владелец':($op['disabled']?'Отключён':'Активен')?></span></div>
-<?php if($id===1):?><p><a class="btn" href="<?=$e(erLhcoreClassDesign::baseurl('user/portalprofile'))?>">Мой профиль · изменить имя</a></p><?php else:?>
+<div class="op-entry"><details><summary class="op-row"><div class="op-person"><span class="op-avatar"><?=$e(mb_strtoupper(mb_substr(trim($op['name'])?:$op['username'],0,1)))?></span><div><div class="op-name"><?=$e(trim($op['name'].' '.$op['surname'])?:$op['username'])?></div><div class="op-muted"><?=$e($op['username'])?> · <?=$e(implode(', ',$members[$id]??[])?:'Нет группы')?></div></div></div><div class="op-badges"><span class="op-status <?=$id===1?'owner':($op['disabled']?'off':'on')?>"><?=$id===1?'Владелец':($op['disabled']?'Отключён':'Активен')?></span><span class="op-status <?=!empty($b['enabled'])&&!$op['disabled']?'on':'off'?>">Telegram: <?=!empty($b['enabled'])&&!$op['disabled']?'вкл.':'выкл.'?></span></div><svg class="op-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></summary><div class="op-body">
+<?php if($id===1):?><div><a class="btn" href="<?=$e(erLhcoreClassDesign::baseurl('user/portalprofile'))?>">Редактировать мой профиль</a></div><?php else:?>
 <details><summary>Профиль и права</summary><form method="post"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="id" value="<?=$id?>"><input type="hidden" name="action" value="edit"><div class="op-grid">
 <label>Имя<input class="form-control" name="name" required maxlength="50" value="<?=$e($op['name'])?>"></label><label>Фамилия<input class="form-control" name="surname" maxlength="50" value="<?=$e($op['surname'])?>"></label><label>Имя в переписке<input class="form-control" name="chat_nickname" maxlength="50" value="<?=$e($op['chat_nickname'])?>"></label>
 <label>Группа прав<select name="group"><option value="">Не менять группы</option><?php foreach($groups as $g):?><option value="<?=(int)$g['id']?>"><?=$e($g['name'])?></option><?php endforeach;?></select></label></div><small>Выбор новой группы заменит все прежние группы.</small><button class="btn btn-primary">Сохранить профиль</button></form></details>
 <details><summary>Сменить пароль</summary><form method="post"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="action" value="password"><input type="hidden" name="id" value="<?=$id?>"><div class="op-grid"><label>Новый пароль<input class="form-control" type="password" name="password" required minlength="8" maxlength="72" autocomplete="new-password"></label><label>Повтори пароль<input class="form-control" type="password" name="repeat" required minlength="8" maxlength="72" autocomplete="new-password"></label></div><button class="btn btn-primary">Сохранить пароль</button></form></details>
-<form method="post"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="<?=$id?>"><button class="btn"><?=$op['disabled']?'Включить учётную запись':'Отключить учётную запись'?></button></form>
+<form method="post"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="<?=$id?>"><button class="btn <?=$op['disabled']?'':'op-danger'?>"><?=$op['disabled']?'Включить учётную запись':'Отключить учётную запись'?></button></form>
 <?php endif;?>
-<details><summary>Telegram · <?=!empty($b['enabled'])?'ответы разрешены':'ответы выключены'?></summary><form method="post"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="action" value="telegram"><input type="hidden" name="id" value="<?=$id?>"><p class="op-muted">Укажи уникальный числовой Telegram ID. Пустое поле удаляет привязку. Разрешение действует вместе с текущими правами на обращение. В общей теме все участники видят уведомления — добавляй только доверенных сотрудников.</p><label>Telegram ID<input class="form-control" name="telegram_id" inputmode="numeric" pattern="[0-9]+" maxlength="16" value="<?=$e($b['telegram_id']??'')?>"></label><label class="op-check"><input type="checkbox" name="reply_enabled" value="1" <?=!empty($b['enabled'])?'checked':''?> <?=$op['disabled']?'disabled':''?>> Разрешить ответы</label><button class="btn btn-primary">Сохранить Telegram</button></form></details></div>
+<details><summary>Telegram · <?=!empty($b['enabled'])?'ответы разрешены':'ответы выключены'?></summary><form method="post"><input type="hidden" name="csfr_token" value="<?=$token?>"><input type="hidden" name="action" value="telegram"><input type="hidden" name="id" value="<?=$id?>"><p class="op-muted">Числовой ID Telegram. Пустое поле удаляет привязку. Ответы доступны в рамках прав оператора. Участники общей темы видят все уведомления.</p><label>Telegram ID<input class="form-control" name="telegram_id" inputmode="numeric" pattern="[0-9]+" maxlength="16" value="<?=$e($b['telegram_id']??'')?>"></label><label class="op-check"><input type="checkbox" name="reply_enabled" value="1" <?=!empty($b['enabled'])?'checked':''?> <?=$op['disabled']?'disabled':''?>> Разрешить ответы</label><button class="btn btn-primary">Сохранить Telegram</button></form></details></div></details></div>
 <?php endforeach;?>
-</div>
+</div></div>
+<script>(function(){const dialog=document.getElementById('op-create-dialog'),button=document.getElementById('op-create');button.addEventListener('click',()=>dialog.showModal());dialog.querySelectorAll('[data-op-close]').forEach(b=>b.addEventListener('click',()=>dialog.close()));dialog.addEventListener('close',()=>button.focus());})();</script>
 <?php
 $Result['body_class']='vipv-operators-page';$Result['content']=ob_get_clean();$Result['path']=[['title'=>'Операторы']];
