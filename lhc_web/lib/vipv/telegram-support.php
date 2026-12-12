@@ -29,42 +29,22 @@ function vipvTelegramConfig(PDO $db): array {
     vipvTelegramSchema($db);
     return $db->query('SELECT * FROM vipv_telegram_config WHERE id=1')->fetch(PDO::FETCH_ASSOC);
 }
-function vipvTelegramToken(array $cfg): string {
-    return vipvStoredSecret(['token_key'=>'vipv-support-telegram','bot_secret'=>$cfg['token_secret']??''],'bot');
+function vipvTelegramRelay(array $payload): void {
+    $base=rtrim((string)getenv('VPANEL_SUPPORT_URL'),'/');
+    $token=(string)getenv('VPANEL_SUPPORT_TOKEN');
+    if(!preg_match('~\Ahttp://[a-zA-Z0-9][a-zA-Z0-9.-]*:8082\z~D',$base)||!preg_match('/\A[A-Za-z0-9_-]{43,128}\z/D',$token))
+        throw new DomainException('Связь с Vpanel не настроена.');
+    $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>"Content-Type: application/json\r\nAuthorization: Bearer ".$token."\r\nConnection: close\r\n",'content'=>json_encode($payload,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE),'timeout'=>65,'ignore_errors'=>true,'follow_location'=>0]]);
+    $raw=@file_get_contents($base.'/internal/v1/telegram/support',false,$ctx,0,8192);
+    $res=is_string($raw)?json_decode($raw,true):null;
+    if(!is_array($res)||($res['ok']??false)!==true)throw new DomainException(($res['error']??'')==='invalid_or_unconfigured'?'Настрой тему техподдержки в Vpanel.':'Vpanel не подтвердил доставку Telegram.');
 }
-function vipvTelegramValidate(string $token,string $chat): void {
-    if(!preg_match('/\A[0-9]{5,20}:[A-Za-z0-9_-]{20,128}\z/D',$token))
-        throw new DomainException('Проверьте токен Telegram-бота.');
-    if(!preg_match('/\A[1-9][0-9]{0,18}\z/D',$chat))
-        throw new DomainException('Укажите числовой Chat ID личного чата с ботом.');
-}
-function vipvTelegramSend(string $token,string $chat,string $message,?int $account=null): void {
-    vipvTelegramValidate($token,$chat);
-    $payload=['chat_id'=>$chat,'text'=>$message,'link_preview_options'=>['is_disabled'=>true]];
-    if($account!==null)$payload['reply_markup']=['inline_keyboard'=>[[['text'=>'Открыть обращение','url'=>'https://support.security12.tech/index.php/site_admin/chat/portalinbox?client='.$account]]]];
-    $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>"Content-Type: application/json\r\nConnection: close\r\n",'content'=>json_encode($payload,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE),'timeout'=>8,'ignore_errors'=>true,'follow_location'=>0],'ssl'=>['verify_peer'=>true,'verify_peer_name'=>true]]);
-    $raw=@file_get_contents('https://api.telegram.org/bot'.$token.'/sendMessage',false,$ctx,0,65536);
-    if($raw===false)throw new DomainException('Нет связи с Telegram API.');
-    $result=json_decode($raw,true);
-    if(!is_array($result)||($result['ok']??false)!==true){
-        $code=(int)($result['error_code']??0);
-        $msg=match($code){400=>'Telegram отклонил запрос. Проверьте Chat ID и нажмите Start у бота.',401=>'Telegram отклонил токен бота.',403=>'Бот не может писать в этот чат. Проверьте блокировку и нажмите Start.',429=>'Telegram ограничил частоту отправки.',default=>'Не удалось доставить уведомление в Telegram.'};
-        throw new DomainException($msg,$code===429?min(3600,max(10,(int)($result['parameters']['retry_after']??60))):0);
-    }
-}
-function vipvTelegramSave(PDO $db,bool $enabled,string $token,string $chat): void {
-    $old=vipvTelegramConfig($db);
-    if($token==='')$token=vipvTelegramToken($old);
-    if($enabled){
-        vipvTelegramValidate($token,$chat);
-        vipvTelegramSend($token,$chat,'vipv123chat: уведомления техподдержки подключены.');
-    }elseif($token!==''||$chat!==''){
-        vipvTelegramValidate($token,$chat);
-    }
-    $secret=$token!==''?vipvSecretEncrypt($token,'vipv-support-telegram:bot'):null;
+function vipvTelegramSave(PDO $db,bool $enabled): void {
+    vipvTelegramSchema($db);
+    if($enabled)vipvTelegramRelay(['test'=>true]);
     $db->beginTransaction();
     try{
-        $db->prepare('UPDATE vipv_telegram_config SET enabled=?,chat_id=?,token_secret=?,generation=generation+1,last_ok=?,last_error=? WHERE id=1')->execute([(int)$enabled,$chat,$secret,$enabled?time():0,'']);
+        $db->prepare('UPDATE vipv_telegram_config SET enabled=?,generation=generation+1,last_ok=?,last_error=?,token_secret=NULL,chat_id=? WHERE id=1')->execute([(int)$enabled,$enabled?time():0,'','']);
         $db->exec('DELETE FROM vipv_telegram_outbox');
         $db->commit();
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
@@ -93,7 +73,7 @@ function vipvTelegramDeliver(PDO $db): bool {
     $body="Новое сообщение в техподдержке\nКлиент: ".$row['login']."\n\n".mb_substr($message,0,1000);
     if($hasFile)$body.="\n\nПрикреплено изображение (открой обращение).";
     try{
-        vipvTelegramSend(vipvTelegramToken($cfg),$cfg['chat_id'],$body,(int)$row['account_id']);
+        vipvTelegramRelay(['account'=>(int)$row['account_id'],'login'=>$row['login'],'message'=>mb_substr($message,0,1000),'attachment'=>$hasFile]);
         $db->prepare('DELETE FROM vipv_telegram_outbox WHERE message_id=? AND generation=?')->execute([$id,$cfg['generation']]);
         $db->prepare("UPDATE vipv_telegram_config SET last_ok=?,last_error='' WHERE id=1 AND generation=?")->execute([time(),$cfg['generation']]);
     }catch(Throwable $e){
