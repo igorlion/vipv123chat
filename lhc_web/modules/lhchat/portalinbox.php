@@ -446,6 +446,20 @@ function desktopNotice(){
 window.addEventListener('focus',()=>{if(currentNotice)currentNotice.close();notifyLabel()});
 sound.addEventListener('click',async()=>{if(soundEnabled&&audio&&audio.state==='running'){soundEnabled=false;saveSound();labelSound();return}soundEnabled=true;saveSound();try{await unlockAudio();tone()}catch(e){sound.title='Звук недоступен';sound.setAttribute('aria-label',sound.title)}});
 document.addEventListener('pointerdown',e=>{if(root.isConnected&&!sound.contains(e.target)&&soundEnabled&&(!audio||audio.state!=='running'))unlockAudio().catch(()=>{})});
+function dismissThreadMenu(e){
+    if(!root.isConnected)return;
+    const menu=root.querySelector('.vipv-thread-menu[open]');
+    if(!menu)return;
+    const summary=menu.querySelector('summary'),panel=menu.querySelector('.vipv-thread-actions');
+    const path=e.composedPath?e.composedPath():[];
+    if(path.includes(summary)||path.includes(panel)||summary.contains(e.target)||panel.contains(e.target))return;
+    menu.open=false;
+}
+document.addEventListener('pointerdown',dismissThreadMenu,true);
+document.addEventListener('touchstart',dismissThreadMenu,{capture:true,passive:true});
+document.addEventListener('click',dismissThreadMenu,true);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&root.isConnected){const menu=root.querySelector('.vipv-thread-menu[open]');if(menu)menu.open=false;}});
+
 document.addEventListener('keydown',()=>{if(root.isConnected&&soundEnabled&&(!audio||audio.state!=='running'))unlockAudio().catch(()=>{})});
 let searchTimer=null,searchPending=false;
 const liveSearch=document.getElementById('vipv-live-search');
